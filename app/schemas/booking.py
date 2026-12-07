@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.booking import Booking
+from app.schemas.base import RequestModel
 from app.schemas.time_slot import SlotRead
 
 BookingStatus = Literal["confirmata", "anulata", "finalizata"]
@@ -25,7 +26,7 @@ STATUS_FROM_DB: dict[str, str] = {
 MAX_DB_ID = 2_147_483_647
 
 
-class BookingCreate(BaseModel):
+class BookingCreate(RequestModel):
     """Datele trimise la rezervarea unui slot."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -43,7 +44,7 @@ class BookingCreate(BaseModel):
         return accepted
 
 
-class BookingReschedule(BaseModel):
+class BookingReschedule(RequestModel):
     """Datele trimise la reprogramare: intervalul nou din aceeași sală."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)

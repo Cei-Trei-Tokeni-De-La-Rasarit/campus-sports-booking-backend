@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import engine
+from app.error_middleware import UnexpectedErrorMiddleware
 from app.routers import (
     auth,
     booking_router,
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
 
 app = FastAPI(title="Campus Sports Booking API", version="0.1.0")
+# Adăugat primul, deci cel mai din interior: și răspunsurile 500 primesc
+# antetele CORS și de securitate (KAN-135).
+app.add_middleware(UnexpectedErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in CORS_ORIGINS],

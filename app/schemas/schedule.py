@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.facility_schedule import FacilitySchedule
+from app.schemas.base import RequestModel
 
 # Duratele permise pentru un interval din calendar, în minute.
 SlotMinutes = Literal[60, 90, 120]
@@ -20,7 +21,7 @@ def minutes_of_day(moment: time) -> int:
     return moment.hour * 60 + moment.minute
 
 
-class ScheduleDay(BaseModel):
+class ScheduleDay(RequestModel):
     """Programul dintr-o zi a săptămânii (1 = luni, 7 = duminică)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -46,7 +47,7 @@ class ScheduleDay(BaseModel):
         return self
 
 
-class ScheduleData(BaseModel):
+class ScheduleData(RequestModel):
     """Programul unei facilități, primit la `PUT /facilitati/{id}/program`."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
