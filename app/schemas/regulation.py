@@ -3,12 +3,13 @@
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.regulation import Regulation
+from app.schemas.base import RequestModel
 
 # Lungimea maximă a textului unui regulament (KAN-110).
 MAX_REGULATION_LENGTH = 5000
 
 
-class RegulationData(BaseModel):
+class RegulationData(RequestModel):
     """Regulamentul primit la `PUT /facilitati/{id}/regulament`."""
 
     # str_strip_whitespace elimină spațiile de la capete înainte de verificări,

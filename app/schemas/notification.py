@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.notification import Notification
+from app.schemas.base import RequestModel
 
 NotificationType = Literal[
     "confirmare", "memento", "loc_eliberat", "mentenanta", "anulare", "reprogramare"
@@ -26,7 +27,7 @@ TYPE_FROM_DB: dict[str, str] = {
 }
 
 
-class NotificationUpdate(BaseModel):
+class NotificationUpdate(RequestModel):
     """Datele trimise la marcarea unei notificări ca citită (sau necitită)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)

@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.facility import Facility
+from app.schemas.base import RequestModel
 
 FacilityStatus = Literal["activa", "mentenanta", "inactiva"]
 
@@ -26,7 +27,7 @@ STATUS_FROM_DB: dict[str, str] = {
 }
 
 
-class FacilityData(BaseModel):
+class FacilityData(RequestModel):
     """Datele unei facilități, primite la creare și la editare."""
 
     # str_strip_whitespace elimină spațiile de la capetele textelor înainte de
@@ -89,7 +90,7 @@ class FacilityRead(BaseModel):
         )
 
 
-class FacilityFilters(BaseModel):
+class FacilityFilters(RequestModel):
     """Filtrele pentru catalogul facilităților, primite în adresă (query)."""
 
     model_config = ConfigDict(

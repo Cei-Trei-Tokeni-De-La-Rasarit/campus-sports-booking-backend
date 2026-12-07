@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from app.models.user import User
+from app.schemas.base import RequestModel
 from app.schemas.booking import MAX_DB_ID
 
 UserRole = Literal["client", "manager", "administrator"]
@@ -38,7 +39,7 @@ def _validate_password_bytes(password: str) -> str:
     return password
 
 
-class UserRegister(BaseModel):
+class UserRegister(RequestModel):
     """Datele trimise la crearea unui cont."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -108,7 +109,7 @@ class UserAdminRead(UserRead):
     assigned_facility_ids: list[int] = Field(alias="facilitati_alocate")
 
 
-class UserFilters(BaseModel):
+class UserFilters(RequestModel):
     """Filtrele pentru `GET /utilizatori`, primite în adresă (query)."""
 
     model_config = ConfigDict(
@@ -126,7 +127,7 @@ class UserFilters(BaseModel):
         return value or None
 
 
-class RoleUpdate(BaseModel):
+class RoleUpdate(RequestModel):
     """Datele primite la `PUT /utilizatori/{id}/rol` (doar administrator)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -150,7 +151,7 @@ class RoleUpdate(BaseModel):
         return self
 
 
-class PasswordResetRequest(BaseModel):
+class PasswordResetRequest(RequestModel):
     """Datele primite la `POST /auth/resetare-parola`."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -170,7 +171,7 @@ class PasswordResetRequest(BaseModel):
 MAX_RESET_TOKEN_LENGTH = 100
 
 
-class PasswordResetConfirm(BaseModel):
+class PasswordResetConfirm(RequestModel):
     """Datele primite la `POST /auth/resetare-parola/confirmare`."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -197,7 +198,7 @@ class MessageRead(BaseModel):
     message: str = Field(alias="mesaj")
 
 
-class UserLogin(BaseModel):
+class UserLogin(RequestModel):
     """Datele trimise la autentificare."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
