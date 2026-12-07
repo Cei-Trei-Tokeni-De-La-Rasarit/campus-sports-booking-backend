@@ -18,6 +18,7 @@ from app.routers import (
     facility_router,
     notification_router,
     user_router,
+    waitlist_router,
 )
 from app.security_headers import SecurityHeadersMiddleware
 
@@ -52,6 +53,7 @@ app.include_router(auth.users_router)
 app.include_router(user_router.router)
 app.include_router(booking_router.router)
 app.include_router(notification_router.router)
+app.include_router(waitlist_router.router)
 
 
 @app.exception_handler(StarletteHTTPException)
