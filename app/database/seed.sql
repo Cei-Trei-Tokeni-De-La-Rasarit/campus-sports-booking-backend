@@ -88,8 +88,8 @@ SELECT 4, id, 'confirmed' FROM time_slot
 WHERE facility_id = 2 AND slot_date = CURRENT_DATE + 2 AND start_time = '16:00';
 
 -- 8. Mentenanță: sala de fitness e blocată o zi întreagă.
-INSERT INTO maintenance (facility_id, start_date, end_date, reason)
-VALUES (3, CURRENT_DATE + 3, CURRENT_DATE + 3, 'Revizia aparatelor');
+INSERT INTO maintenance (facility_id, starts_at, ends_at, reason)
+VALUES (3, CURRENT_DATE + 3, CURRENT_DATE + 4, 'Revizia aparatelor');
 
 UPDATE time_slot SET status = 'blocked'
 WHERE facility_id = 3 AND slot_date = CURRENT_DATE + 3;

@@ -144,6 +144,19 @@ def count_active_bookings(db: Session, user_id: int) -> int:
     return db.scalar(query)
 
 
+def lock_facility(db: Session, facility_id: int) -> None:
+    """Blochează partajat rândul sălii până la finalul tranzacției (KAN-69).
+
+    Rezervările nu se încurcă între ele, dar o mentenanță programată în același
+    timp (care blochează rândul exclusiv) le așteaptă sau e așteptată. Se
+    apelează înainte de blocarea utilizatorului: aceeași ordine peste tot,
+    ca PostgreSQL să nu găsească un deadlock.
+    """
+    db.execute(
+        select(Facility.id).where(Facility.id == facility_id).with_for_update(read=True)
+    )
+
+
 def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     """Rezervă slotul pentru utilizator; slotul devine „booked”.
 
@@ -160,6 +173,7 @@ def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     if has_started(db, slot):
         raise SlotAlreadyStartedError()
 
+    lock_facility(db, facility.id)
     # Blocăm rândul utilizatorului până la finalul tranzacției: dacă același
     # cont trimite mai multe rezervări deodată, ele se verifică pe rând, ca
     # regulile de mai jos (suprapunere, maxim) să nu poată fi ocolite.
@@ -234,7 +248,8 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
     if not can_be_cancelled(booking.slot, facility_service.romania_now(db)):
         raise CancellationTooLateError()
 
-    # Blocăm întâi rândul utilizatorului, ca la creare și la reprogramare:
+    lock_facility(db, booking.slot.facility_id)
+    # Blocăm apoi rândul utilizatorului, ca la creare și la reprogramare:
     # o anulare și o reprogramare trimise în același timp se execută pe rând,
     # în aceeași ordine a blocărilor (altfel PostgreSQL ar găsi un deadlock).
     db.execute(select(User.id).where(User.id == user_id).with_for_update())
@@ -312,6 +327,7 @@ def reschedule_booking(
     if has_started(db, new_slot):
         raise SlotAlreadyStartedError()
 
+    lock_facility(db, facility.id)
     # Ca la creare: rândul utilizatorului blocat, ca două cereri ale aceluiași
     # cont să se verifice pe rând. Numărul de rezervări active nu se schimbă
     # (mutăm una existentă), deci maximul nu se mai verifică.
