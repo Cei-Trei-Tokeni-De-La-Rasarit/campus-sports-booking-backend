@@ -16,7 +16,7 @@ from app.models.facility import Facility
 from app.models.facility_schedule import FacilitySchedule
 from app.models.time_slot import TimeSlot
 from app.schemas.schedule import ScheduleData
-from app.services import facility_service
+from app.services import facility_service, maintenance_service
 
 # Până la câte zile în viitor se generează intervale. Fără limită, oricine ar
 # putea umple baza cerând calendarul pentru anii următori.
@@ -95,6 +95,7 @@ def generate_slots(db: Session, facility: Facility, start: date, end: date) -> N
             TimeSlot.slot_date <= last,
         )
     ).all()
+    maintenance = maintenance_service.list_maintenance(db, facility.id, first, last)
     rows = []
     current = first
     while current <= last:
@@ -103,12 +104,18 @@ def generate_slots(db: Session, facility: Facility, start: date, end: date) -> N
             same_day = [slot for slot in existing if slot.slot_date == current]
             for slot_start, slot_end in day_slots(day, facility.slot_minutes):
                 if not any(overlaps(slot, slot_start, slot_end) for slot in same_day):
+                    # Un interval din timpul mentenanței apare direct blocat.
+                    blocked = any(
+                        maintenance_service.covers(m, current, slot_start, slot_end)
+                        for m in maintenance
+                    )
                     rows.append(
                         {
                             "facility_id": facility.id,
                             "slot_date": current,
                             "start_time": slot_start,
                             "end_time": slot_end,
+                            "status": "blocked" if blocked else "free",
                         }
                     )
         current += timedelta(days=1)

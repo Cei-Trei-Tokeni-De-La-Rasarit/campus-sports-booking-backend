@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models.facility import Facility
 from app.models.user import User
 from app.schemas.facility import FacilityData, FacilityFilters, FacilityRead
+from app.schemas.maintenance import MaintenanceData, MaintenanceRead
 from app.schemas.regulation import RegulationData, RegulationRead
 from app.schemas.schedule import (
     ScheduleData,
@@ -21,6 +22,7 @@ from app.schemas.schedule import (
 from app.schemas.time_slot import SlotRead
 from app.services import (
     facility_service,
+    maintenance_service,
     regulation_service,
     schedule_service,
     time_slot_service,
@@ -178,6 +180,32 @@ def list_facility_slots(
             detail=f"Date invalide. {error}",
         ) from error
     return [SlotRead.from_model(slot) for slot in slots]
+
+
+@router.post(
+    "/{facility_id}/mentenanta",
+    response_model=MaintenanceRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def schedule_facility_maintenance(
+    data: MaintenanceData,
+    facility: Facility = Depends(require_facility_editor),
+    db: Session = Depends(get_db),
+) -> MaintenanceRead:
+    """Blochează facilitatea pentru o perioadă (administratorul sau managerul ei).
+
+    Rezervările din perioadă se anulează, iar clienții sunt anunțați.
+    """
+    try:
+        maintenance, cancelled = maintenance_service.schedule_maintenance(
+            db, facility, data
+        )
+    except maintenance_service.MaintenanceInPastError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Date invalide. Mentenanța trebuie să înceapă în viitor.",
+        ) from error
+    return MaintenanceRead.from_model(maintenance, cancelled)
 
 
 def read_schedule(db: Session, facility: Facility) -> ScheduleRead:

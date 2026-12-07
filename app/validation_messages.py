@@ -54,6 +54,8 @@ def translate_message(error: dict[str, Any]) -> str:
         return "valoarea trebuie să fie true sau false"
     if error_type == "literal_error":
         return f"valoarea trebuie să fie una dintre {describe_choices(ctx['expected'])}"
+    if error_type.startswith("datetime"):
+        return "data și ora trebuie să fie în formatul AAAA-LL-ZZTHH:MM"
     if error_type.startswith("date"):
         return "data trebuie să fie în formatul AAAA-LL-ZZ"
     if error_type.startswith("time"):

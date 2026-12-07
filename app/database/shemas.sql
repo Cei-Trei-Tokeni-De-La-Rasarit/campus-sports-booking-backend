@@ -35,10 +35,10 @@ CREATE TABLE regulation (
 CREATE TABLE maintenance (
     id           INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     facility_id  INT  NOT NULL REFERENCES facility(id) ON DELETE CASCADE,
-    start_date   DATE NOT NULL,
-    end_date     DATE NOT NULL,
+    starts_at    TIMESTAMP NOT NULL,
+    ends_at      TIMESTAMP NOT NULL,
     reason       VARCHAR(255),
-    CHECK (end_date >= start_date)
+    CHECK (ends_at > starts_at)
 );
 
 -- 5. time_slot
