@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.waitlist_entry import WaitlistEntry
+from app.schemas.base import RequestModel
 from app.schemas.booking import MAX_DB_ID
 from app.schemas.time_slot import SlotRead
 
 
-class WaitlistJoin(BaseModel):
+class WaitlistJoin(RequestModel):
     """Datele trimise la înscriere: intervalul așteptat."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
