@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.facility import Facility
 from app.models.time_slot import TimeSlot
-from app.services import schedule_service
+from app.services import schedule_service, waitlist_offer_service
 
 # Perioada maximă care poate fi cerută odată, ca să încapă o lună întreagă
 # fără ca cineva să poată cere ani de calendar într-o singură cerere.
@@ -36,6 +36,9 @@ def list_slots(
     Întâi se adaugă intervalele din programul sălii care lipsesc (KAN-106).
     """
     check_period(start, end)
+    # Un interval ținut pentru o ofertă expirată (KAN-63) se arată liber sau
+    # trece la următorul de pe listă înainte de afișarea calendarului.
+    waitlist_offer_service.process_expired_offers(db)
     schedule_service.generate_slots(db, facility, start, end)
     query = (
         select(TimeSlot)

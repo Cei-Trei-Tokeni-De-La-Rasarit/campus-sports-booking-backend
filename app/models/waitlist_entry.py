@@ -25,6 +25,8 @@ class WaitlistEntry(Base):
     # Numărul de ordine primit la înscriere; nu se schimbă când pleacă alții.
     position: Mapped[int]
     joined_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Când i s-a oferit intervalul eliberat (UTC); None = încă așteaptă (KAN-63).
+    offered_at: Mapped[datetime | None]
 
     # Intervalul așteptat, ca răspunsul să-l poată include complet.
     slot: Mapped[TimeSlot] = relationship()

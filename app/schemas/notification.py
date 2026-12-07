@@ -13,7 +13,13 @@ from app.models.notification import Notification
 from app.schemas.base import RequestModel
 
 NotificationType = Literal[
-    "confirmare", "memento", "loc_eliberat", "mentenanta", "anulare", "reprogramare"
+    "confirmare",
+    "memento",
+    "loc_eliberat",
+    "oferta_expirata",
+    "mentenanta",
+    "anulare",
+    "reprogramare",
 ]
 
 # Tipurile din baza de date și echivalentul lor din API.
@@ -21,6 +27,8 @@ TYPE_FROM_DB: dict[str, str] = {
     "confirmation": "confirmare",
     "reminder": "memento",
     "slot_released": "loc_eliberat",
+    # Oferta de pe lista de așteptare nu a fost confirmată la timp (KAN-63).
+    "offer_expired": "oferta_expirata",
     "maintenance": "mentenanta",
     "cancellation": "anulare",
     "reschedule": "reprogramare",

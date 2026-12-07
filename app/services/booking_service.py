@@ -10,7 +10,11 @@ from app.models.booking import Booking
 from app.models.facility import Facility
 from app.models.time_slot import TimeSlot
 from app.models.user import User
-from app.services import facility_service, notification_service
+from app.services import (
+    facility_service,
+    notification_service,
+    waitlist_offer_service,
+)
 
 # Câte rezervări care nu au început încă poate avea un utilizator odată,
 # ca un singur cont să nu poată ocupa tot calendarul.
@@ -157,6 +161,21 @@ def lock_facility(db: Session, facility_id: int) -> None:
     )
 
 
+def lock_user(db: Session, user_id: int) -> None:
+    """Blochează rândul utilizatorului până la finalul tranzacției.
+
+    Cererile aceluiași utilizator (rezervări, anulări, reprogramări,
+    confirmări de pe lista de așteptare) se execută astfel pe rând. Blocarea
+    e FOR NO KEY UPDATE (key_share), nu FOR UPDATE: o notificare scrisă
+    pentru acest utilizator de altă tranzacție (cheie străină spre „user”)
+    nu o mai așteaptă. Altfel, două anulări simultane care își anunță reciproc
+    locul eliberat de pe lista de așteptare s-ar aștepta una pe alta (deadlock).
+    """
+    db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+
+
 def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     """Rezervă slotul pentru utilizator; slotul devine „booked”.
 
@@ -164,6 +183,8 @@ def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     SlotAlreadyStartedError, OverlappingBookingError, TooManyBookingsError sau
     SlotNotAvailableError dacă rezervarea nu se poate face.
     """
+    # Un interval ținut pentru o ofertă expirată (KAN-63) se poate elibera acum.
+    waitlist_offer_service.process_expired_offers(db)
     slot = db.get(TimeSlot, slot_id)
     if slot is None:
         raise SlotNotFoundError()
@@ -177,7 +198,7 @@ def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     # Blocăm rândul utilizatorului până la finalul tranzacției: dacă același
     # cont trimite mai multe rezervări deodată, ele se verifică pe rând, ca
     # regulile de mai jos (suprapunere, maxim) să nu poată fi ocolite.
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
     if has_overlapping_booking(db, user_id, slot):
         db.rollback()
         raise OverlappingBookingError()
@@ -245,14 +266,15 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
         raise BookingNotFoundError()
     if booking.status == "cancelled":
         raise BookingAlreadyCancelledError()
-    if not can_be_cancelled(booking.slot, facility_service.romania_now(db)):
+    now = facility_service.romania_now(db)
+    if not can_be_cancelled(booking.slot, now):
         raise CancellationTooLateError()
 
     lock_facility(db, booking.slot.facility_id)
     # Blocăm apoi rândul utilizatorului, ca la creare și la reprogramare:
     # o anulare și o reprogramare trimise în același timp se execută pe rând,
     # în aceeași ordine a blocărilor (altfel PostgreSQL ar găsi un deadlock).
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
 
     # Anulăm cu o singură comandă, care schimbă rezervarea doar dacă e încă
     # confirmată. Dacă două anulări vin în același timp, a doua nu mai găsește
@@ -283,6 +305,9 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
         "cancellation",
         notification_service.describe_slot(db.get(Facility, slot.facility_id), slot),
     )
+    # Intervalul eliberat se oferă întâi primului de pe lista de așteptare.
+    # Ora e cea citită înainte de blocări: nu o mai cerem cât ținem rândurile.
+    waitlist_offer_service.offer_slot(db, slot_id, now)
     db.commit()
 
 
@@ -311,7 +336,8 @@ def reschedule_booking(
     if booking.status == "cancelled":
         raise BookingAlreadyCancelledError()
     old_slot = booking.slot
-    if not can_be_cancelled(old_slot, facility_service.romania_now(db)):
+    now = facility_service.romania_now(db)
+    if not can_be_cancelled(old_slot, now):
         raise CancellationTooLateError()
 
     if new_slot_id == old_slot.id:
@@ -331,7 +357,7 @@ def reschedule_booking(
     # Ca la creare: rândul utilizatorului blocat, ca două cereri ale aceluiași
     # cont să se verifice pe rând. Numărul de rezervări active nu se schimbă
     # (mutăm una existentă), deci maximul nu se mai verifică.
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
     if has_overlapping_booking(db, user_id, new_slot, ignored_booking_id=booking.id):
         db.rollback()
         raise OverlappingBookingError()
@@ -375,6 +401,8 @@ def reschedule_booking(
         + " → "
         + notification_service.describe_slot(facility, new_slot),
     )
+    # Intervalul vechi se oferă întâi primului de pe lista lui de așteptare.
+    waitlist_offer_service.offer_slot(db, old_slot.id, now)
     try:
         db.commit()
     except IntegrityError as error:

@@ -12,6 +12,7 @@ from app.models.waitlist_entry import WaitlistEntry
 from app.schemas.base import RequestModel
 from app.schemas.booking import MAX_DB_ID
 from app.schemas.time_slot import SlotRead
+from app.services.waitlist_offer_service import OFFER_WINDOW
 
 
 class WaitlistJoin(RequestModel):
@@ -33,10 +34,17 @@ class WaitlistEntryRead(BaseModel):
     slot: SlotRead = Field(alias="slot")
     place: int = Field(alias="pozitie")
     joined_at: datetime = Field(alias="data_inscrierii")
+    # Până când poate confirma intervalul eliberat (KAN-63); null cât așteaptă.
+    offer_expires_at: datetime | None = Field(alias="oferta_expira_la")
 
     @classmethod
     def from_model(cls, entry: WaitlistEntry, place: int) -> "WaitlistEntryRead":
         """Construiește răspunsul API din rândul din bază și locul la rând."""
+        offer_expires_at = None
+        if entry.offered_at is not None:
+            offer_expires_at = (entry.offered_at + OFFER_WINDOW).replace(
+                tzinfo=timezone.utc
+            )
         return cls(
             id=entry.id,
             user_id=entry.user_id,
@@ -44,4 +52,5 @@ class WaitlistEntryRead(BaseModel):
             place=place,
             # În bază e salvată în UTC, fără fus orar; îl adăugăm la răspuns.
             joined_at=entry.joined_at.replace(tzinfo=timezone.utc),
+            offer_expires_at=offer_expires_at,
         )

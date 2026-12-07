@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
+from app.schemas.booking import BookingRead
 from app.schemas.waitlist import WaitlistEntryRead, WaitlistJoin
-from app.services import waitlist_service
+from app.services import booking_service, waitlist_service
 
 router = APIRouter(prefix="/lista-asteptare", tags=["Rezervări"])
 
@@ -35,6 +36,41 @@ JOIN_ERRORS: dict[type[Exception], tuple[int, str]] = {
         409,
         "Ești deja pe lista de așteptare pentru acest slot.",
     ),
+}
+
+
+# Mesajele pentru erorile confirmării (KAN-63), în ordinea verificărilor.
+CONFIRM_ERRORS: dict[type[Exception], tuple[int, str]] = {
+    waitlist_service.WaitlistEntryNotFoundError: (404, "Înscrierea nu există."),
+    waitlist_service.OfferExpiredError: (
+        409,
+        "Timpul de confirmare a expirat și ai ieșit de pe listă.",
+    ),
+    waitlist_service.NoOfferError: (
+        409,
+        "Slotul nu ți-a fost oferit: nu s-a eliberat încă sau nu ești primul pe listă.",
+    ),
+    waitlist_service.FacilityNotActiveError: (
+        409,
+        "Facilitatea nu poate fi rezervată acum.",
+    ),
+    waitlist_service.SlotAlreadyStartedError: (
+        409,
+        "Slotul a început deja și nu mai poate fi rezervat.",
+    ),
+    waitlist_service.SlotBlockedError: (
+        409,
+        "Slotul este blocat și nu poate fi rezervat.",
+    ),
+    booking_service.OverlappingBookingError: (
+        409,
+        "Ai deja o rezervare care se suprapune cu acest interval.",
+    ),
+    booking_service.TooManyBookingsError: (
+        409,
+        f"Poți avea cel mult {booking_service.MAX_ACTIVE_BOOKINGS} rezervări active.",
+    ),
+    booking_service.SlotNotAvailableError: (409, "Slotul nu mai este liber."),
 }
 
 
@@ -79,3 +115,22 @@ def leave_waitlist(
             status_code=status.HTTP_404_NOT_FOUND, detail="Înscrierea nu există."
         ) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{entry_id}/confirmare",
+    response_model=BookingRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def confirm_offer(
+    entry_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BookingRead:
+    """Preia slotul eliberat: înscrierea devine rezervare (KAN-63)."""
+    try:
+        booking = waitlist_service.confirm_offer(db, current_user.id, entry_id)
+    except tuple(CONFIRM_ERRORS) as error:
+        status_code, message = CONFIRM_ERRORS[type(error)]
+        raise HTTPException(status_code=status_code, detail=message) from error
+    return BookingRead.from_model(booking)
