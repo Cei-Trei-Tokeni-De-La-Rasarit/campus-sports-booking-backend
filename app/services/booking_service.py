@@ -161,6 +161,21 @@ def lock_facility(db: Session, facility_id: int) -> None:
     )
 
 
+def lock_user(db: Session, user_id: int) -> None:
+    """Blochează rândul utilizatorului până la finalul tranzacției.
+
+    Cererile aceluiași utilizator (rezervări, anulări, reprogramări,
+    confirmări de pe lista de așteptare) se execută astfel pe rând. Blocarea
+    e FOR NO KEY UPDATE (key_share), nu FOR UPDATE: o notificare scrisă
+    pentru acest utilizator de altă tranzacție (cheie străină spre „user”)
+    nu o mai așteaptă. Altfel, două anulări simultane care își anunță reciproc
+    locul eliberat de pe lista de așteptare s-ar aștepta una pe alta (deadlock).
+    """
+    db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+
+
 def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     """Rezervă slotul pentru utilizator; slotul devine „booked”.
 
@@ -183,7 +198,7 @@ def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     # Blocăm rândul utilizatorului până la finalul tranzacției: dacă același
     # cont trimite mai multe rezervări deodată, ele se verifică pe rând, ca
     # regulile de mai jos (suprapunere, maxim) să nu poată fi ocolite.
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
     if has_overlapping_booking(db, user_id, slot):
         db.rollback()
         raise OverlappingBookingError()
@@ -259,7 +274,7 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
     # Blocăm apoi rândul utilizatorului, ca la creare și la reprogramare:
     # o anulare și o reprogramare trimise în același timp se execută pe rând,
     # în aceeași ordine a blocărilor (altfel PostgreSQL ar găsi un deadlock).
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
 
     # Anulăm cu o singură comandă, care schimbă rezervarea doar dacă e încă
     # confirmată. Dacă două anulări vin în același timp, a doua nu mai găsește
@@ -342,7 +357,7 @@ def reschedule_booking(
     # Ca la creare: rândul utilizatorului blocat, ca două cereri ale aceluiași
     # cont să se verifice pe rând. Numărul de rezervări active nu se schimbă
     # (mutăm una existentă), deci maximul nu se mai verifică.
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    lock_user(db, user_id)
     if has_overlapping_booking(db, user_id, new_slot, ignored_booking_id=booking.id):
         db.rollback()
         raise OverlappingBookingError()

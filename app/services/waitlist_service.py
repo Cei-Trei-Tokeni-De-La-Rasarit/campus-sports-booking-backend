@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session, aliased
 from app.models.booking import Booking
 from app.models.facility import Facility
 from app.models.time_slot import TimeSlot
-from app.models.user import User
 from app.models.waitlist_entry import WaitlistEntry
 from app.services import (
     booking_service,
@@ -116,7 +115,7 @@ def join_waitlist(db: Session, user_id: int, slot_id: int) -> tuple[WaitlistEntr
         populate_existing=True,
         with_for_update={"read": True},
     )
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    booking_service.lock_user(db, user_id)
     slot = db.get(TimeSlot, slot_id, populate_existing=True, with_for_update=True)
     try:
         # Sala sau intervalul pot fi șterse chiar înainte de blocare.
@@ -239,6 +238,15 @@ def confirm_offer(db: Session, user_id: int, entry_id: int) -> Booking:
     waitlist_offer_service.process_expired_offers(db)
     if expired:
         raise OfferExpiredError()
+    # După commit, înscrierea se recitește: o altă cerere (de exemplu, un al
+    # doilea click pe „Confirmă”) poate să o fi șters între timp.
+    entry = db.scalars(
+        select(WaitlistEntry).where(
+            WaitlistEntry.id == entry_id, WaitlistEntry.user_id == user_id
+        )
+    ).first()
+    if entry is None:
+        raise WaitlistEntryNotFoundError()
     if entry.offered_at is None:
         raise NoOfferError()
 
@@ -250,7 +258,7 @@ def confirm_offer(db: Session, user_id: int, entry_id: int) -> Booking:
         raise SlotAlreadyStartedError()
 
     booking_service.lock_facility(db, facility.id)
-    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    booking_service.lock_user(db, user_id)
     slot = db.get(TimeSlot, slot.id, populate_existing=True, with_for_update=True)
     entry = db.scalars(
         select(WaitlistEntry)

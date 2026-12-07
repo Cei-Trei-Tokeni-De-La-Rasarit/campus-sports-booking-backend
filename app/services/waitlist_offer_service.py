@@ -116,7 +116,8 @@ def offer_slot(db: Session, slot_id: int, now: datetime) -> bool:
 def process_expired_offers(db: Session) -> int:
     """Rezolvă ofertele expirate și întoarce câte au fost.
 
-    Cine nu a confirmat la timp iese de pe listă și primește o notificare;
+    Cine nu a confirmat la timp iese de pe listă și primește o notificare
+    („oferta_expirata”);
     intervalul trece la următorul de pe listă sau devine liber. Fiecare
     ofertă se rezolvă în tranzacția ei.
     """
@@ -150,9 +151,8 @@ def process_expired_offers(db: Session) -> int:
         notification_service.add_notification(
             db,
             entry.user_id,
-            "slot_released",
-            f"{slot_text} · Timpul de confirmare a expirat, iar locul a trecut "
-            "la următorul de pe listă.",
+            "offer_expired",
+            f"{slot_text} · Timpul de confirmare a expirat și ai ieșit de pe listă.",
         )
         db.delete(entry)
         db.flush()

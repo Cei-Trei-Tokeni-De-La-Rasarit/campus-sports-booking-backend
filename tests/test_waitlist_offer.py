@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.database import engine
-from app.services import facility_service
+from app.services import facility_service, waitlist_offer_service
 
 FACILITY = {"nume": "Sala 1", "sport": "Tenis", "locatie": "Corp A", "capacitate": 4}
 
@@ -378,13 +378,15 @@ def test_expired_offer_passes_to_the_next(
 
     assert response.status_code == 409
     assert response.json() == {
-        "mesaj": "Timpul de confirmare a expirat, iar locul a trecut la următorul "
-        "de pe listă."
+        "mesaj": "Timpul de confirmare a expirat și ai ieșit de pe listă."
     }
     assert entries(client, first[1]) == []
-    assert (
-        "Timpul de confirmare a expirat" in notifications(client, first[1])[0]["mesaj"]
+    [expired, released] = notifications(client, first[1])
+    assert expired["tip"] == "oferta_expirata"
+    assert expired["mesaj"].endswith(
+        "Timpul de confirmare a expirat și ai ieșit de pe listă."
     )
+    assert released["tip"] == "loc_eliberat"
     # Al doilea primește acum oferta, cu 30 de minute ale lui.
     [entry] = entries(client, second[1])
     assert entry["pozitie"] == 1
@@ -460,7 +462,99 @@ def test_last_one_leaving_with_an_offer_frees_the_slot(
     assert slot_status(slot) == "free"
 
 
+def test_expired_offer_with_nobody_left_says_only_that_you_left(
+    client: TestClient, owner: Account, first: Account, slot: int
+) -> None:
+    booking_id = book(client, owner[1], slot)
+    join(client, first[1], slot)
+    cancel(client, owner[1], booking_id)
+    expire_offers()
+
+    latest = notifications(client, first[1])[0]
+
+    # Nu mai e nimeni pe listă: mesajul nu spune că locul a trecut mai departe.
+    assert latest["tip"] == "oferta_expirata"
+    assert "următorul" not in latest["mesaj"]
+    assert slot_status(slot) == "free"
+
+
+def test_confirm_when_the_entry_disappears_during_the_check(
+    client: TestClient,
+    first: Account,
+    offered: tuple,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Altă cerere (de exemplu, un al doilea click) șterge înscrierea exact după
+    # rezolvarea ofertelor expirate: răspunsul e 404, nu eroarea 500.
+    original = waitlist_offer_service.process_expired_offers
+
+    def process_then_delete(db: object) -> int:
+        handled = original(db)
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM waitlist_entry WHERE id = :id"), {"id": offered[0]}
+            )
+        return handled
+
+    monkeypatch.setattr(
+        waitlist_offer_service, "process_expired_offers", process_then_delete
+    )
+
+    response = confirm(client, first[1], offered[0])
+
+    assert response.status_code == 404
+    assert response.json() == {"mesaj": "Înscrierea nu există."}
+
+
 # Cereri simultane.
+
+
+def test_crossed_cancellations_do_not_deadlock(
+    client: TestClient,
+    log_in: Callable[..., Account],
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    # Ana așteaptă intervalul lui Mihai și Mihai pe al Anei; amândoi anulează
+    # în același timp. Fiecare anulare blochează propriul utilizator și scrie
+    # notificarea „loc_eliberat” pentru celălalt (cheie străină spre „user”).
+    ana = log_in("ana.cruce@student.usv.ro")
+    mihai = log_in("mihai.cruce@student.usv.ro")
+    for hour in (8, 10, 12, 14, 16):
+        ana_slot = add_time_slot(facility_id, DAY, f"{hour}:00", f"{hour + 1}:00")
+        mihai_slot = add_time_slot(facility_id, DAY, f"{hour + 1}:00", f"{hour + 2}:00")
+        ana_booking = book(client, ana[1], ana_slot)
+        mihai_booking = book(client, mihai[1], mihai_slot)
+        join(client, ana[1], mihai_slot)
+        join(client, mihai[1], ana_slot)
+
+        start_together = threading.Barrier(2)
+        codes: list[int] = []
+
+        def cancel_together(headers: dict, booking_id: int) -> None:
+            start_together.wait()
+            codes.append(
+                client.delete(f"/rezervari/{booking_id}", headers=headers).status_code
+            )
+
+        threads = [
+            threading.Thread(target=cancel_together, args=(ana[1], ana_booking)),
+            threading.Thread(target=cancel_together, args=(mihai[1], mihai_booking)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert codes == [204, 204], f"ora {hour}: {codes}"
+        # Fiecare a primit oferta pentru intervalul celuilalt.
+        assert slot_status(ana_slot) == "booked"
+        assert slot_status(mihai_slot) == "booked"
+        for headers, offered_slot in ((ana[1], mihai_slot), (mihai[1], ana_slot)):
+            [entry] = [
+                e for e in entries(client, headers) if e["slot"]["id"] == offered_slot
+            ]
+            assert entry["oferta_expira_la"] is not None
 
 
 def test_simultaneous_confirmations_create_one_booking(

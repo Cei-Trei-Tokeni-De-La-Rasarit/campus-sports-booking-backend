@@ -44,7 +44,7 @@ CONFIRM_ERRORS: dict[type[Exception], tuple[int, str]] = {
     waitlist_service.WaitlistEntryNotFoundError: (404, "Înscrierea nu există."),
     waitlist_service.OfferExpiredError: (
         409,
-        "Timpul de confirmare a expirat, iar locul a trecut la următorul de pe listă.",
+        "Timpul de confirmare a expirat și ai ieșit de pe listă.",
     ),
     waitlist_service.NoOfferError: (
         409,
