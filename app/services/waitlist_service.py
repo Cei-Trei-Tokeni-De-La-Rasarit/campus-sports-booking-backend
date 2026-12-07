@@ -187,6 +187,8 @@ def leave_waitlist(db: Session, user_id: int, entry_id: int) -> None:
     entry = db.get(WaitlistEntry, entry_id)
     if entry is None or entry.user_id != user_id:
         raise WaitlistEntryNotFoundError()
+    # Ora se citește înainte de blocări, ca în restul serviciilor.
+    now = facility_service.romania_now(db)
 
     # Sala și intervalul se blochează înaintea înscrierii, în ordinea folosită
     # peste tot: dacă pleacă cel căruia i s-a oferit intervalul, oferta trece
@@ -206,7 +208,7 @@ def leave_waitlist(db: Session, user_id: int, entry_id: int) -> None:
     db.flush()
     if was_offered:
         waitlist_offer_service.release_held_slot(db, slot_id)
-        waitlist_offer_service.offer_slot(db, slot_id)
+        waitlist_offer_service.offer_slot(db, slot_id, now)
     db.commit()
 
 

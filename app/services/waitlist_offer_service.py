@@ -15,7 +15,7 @@ Ordinea blocărilor e aceeași ca în restul aplicației (sala, utilizatorul,
 intervalul, apoi înscrierea), ca PostgreSQL să nu găsească un deadlock.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm import Session
@@ -66,19 +66,19 @@ def release_held_slot(db: Session, slot_id: int) -> None:
     )
 
 
-def offer_slot(db: Session, slot_id: int) -> bool:
+def offer_slot(db: Session, slot_id: int, now: datetime) -> bool:
     """Oferă intervalul liber primului de pe listă, fără commit.
 
     Se apelează după ce intervalul a devenit liber, în aceeași tranzacție.
     Intervalul rămâne ocupat cât durează oferta, ca nimeni să nu îl rezerve
-    înaintea celui de la rând. Nu se oferă un interval care a început, nici
-    unul dintr-o sală care nu se poate rezerva. Întoarce True dacă l-a oferit.
+    înaintea celui de la rând. Nu se oferă un interval care a început (față de
+    `now`, ora României citită de apelant), nici unul dintr-o sală care nu se
+    poate rezerva. Întoarce True dacă l-a oferit.
     """
     slot = db.get(TimeSlot, slot_id, populate_existing=True)
     if slot is None or slot.status != "free":
         return False
     facility = db.get(Facility, slot.facility_id)
-    now = facility_service.romania_now(db)
     if facility.status != "active" or (slot.slot_date, slot.start_time) <= (
         now.date(),
         now.time(),
@@ -130,6 +130,7 @@ def process_expired_offers(db: Session) -> int:
     db.commit()
 
     handled = 0
+    now = facility_service.romania_now(db) if expired else None
     for entry_id, slot_id, facility_id in expired:
         lock_slot(db, facility_id, slot_id)
         # Cât am așteptat blocarea, utilizatorul poate să fi confirmat sau
@@ -156,7 +157,7 @@ def process_expired_offers(db: Session) -> int:
         db.delete(entry)
         db.flush()
         release_held_slot(db, slot_id)
-        offer_slot(db, slot_id)
+        offer_slot(db, slot_id, now)
         db.commit()
         handled += 1
     return handled

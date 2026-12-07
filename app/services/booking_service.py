@@ -251,7 +251,8 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
         raise BookingNotFoundError()
     if booking.status == "cancelled":
         raise BookingAlreadyCancelledError()
-    if not can_be_cancelled(booking.slot, facility_service.romania_now(db)):
+    now = facility_service.romania_now(db)
+    if not can_be_cancelled(booking.slot, now):
         raise CancellationTooLateError()
 
     lock_facility(db, booking.slot.facility_id)
@@ -290,7 +291,8 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
         notification_service.describe_slot(db.get(Facility, slot.facility_id), slot),
     )
     # Intervalul eliberat se oferă întâi primului de pe lista de așteptare.
-    waitlist_offer_service.offer_slot(db, slot_id)
+    # Ora e cea citită înainte de blocări: nu o mai cerem cât ținem rândurile.
+    waitlist_offer_service.offer_slot(db, slot_id, now)
     db.commit()
 
 
@@ -319,7 +321,8 @@ def reschedule_booking(
     if booking.status == "cancelled":
         raise BookingAlreadyCancelledError()
     old_slot = booking.slot
-    if not can_be_cancelled(old_slot, facility_service.romania_now(db)):
+    now = facility_service.romania_now(db)
+    if not can_be_cancelled(old_slot, now):
         raise CancellationTooLateError()
 
     if new_slot_id == old_slot.id:
@@ -384,7 +387,7 @@ def reschedule_booking(
         + notification_service.describe_slot(facility, new_slot),
     )
     # Intervalul vechi se oferă întâi primului de pe lista lui de așteptare.
-    waitlist_offer_service.offer_slot(db, old_slot.id)
+    waitlist_offer_service.offer_slot(db, old_slot.id, now)
     try:
         db.commit()
     except IntegrityError as error:
