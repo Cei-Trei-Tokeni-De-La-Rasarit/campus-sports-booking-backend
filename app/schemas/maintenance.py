@@ -10,6 +10,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.maintenance import Maintenance
+from app.schemas.base import RequestModel
 
 # Lungimea maximă a motivului, ca în baza de date.
 MAX_REASON_LENGTH = 255
@@ -18,7 +19,7 @@ MAX_REASON_LENGTH = 255
 DATETIME_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:00)?", re.ASCII)
 
 
-class MaintenanceData(BaseModel):
+class MaintenanceData(RequestModel):
     """Datele primite la `POST /facilitati/{id}/mentenanta`."""
 
     model_config = ConfigDict(
