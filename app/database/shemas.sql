@@ -75,8 +75,13 @@ CREATE TABLE waitlist_entry (
     slot_id    INT NOT NULL REFERENCES time_slot(id) ON DELETE CASCADE,
     position   INT NOT NULL CHECK (position > 0),
     joined_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+    -- Când i s-a oferit intervalul eliberat (UTC); NULL = încă așteaptă (KAN-63).
+    offered_at TIMESTAMP,
     UNIQUE (slot_id, user_id)
 );
+-- Ofertele expirate se caută des, iar cele în curs sunt puține.
+CREATE INDEX ix_waitlist_entry_offered ON waitlist_entry (offered_at)
+    WHERE offered_at IS NOT NULL;
 
 -- 8. notification
 CREATE TABLE notification (

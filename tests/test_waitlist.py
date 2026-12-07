@@ -128,6 +128,8 @@ def test_join_returns_entry_on_first_place(
             "ora_sfarsit": "11:00",
             "stare": "rezervat",
         },
+        # Fără ofertă cât rezervarea există (KAN-63).
+        "oferta_expira_la": None,
     }
     assert [entry["id"] for entry in my_entries(client, user[1])] == [entry_id]
 

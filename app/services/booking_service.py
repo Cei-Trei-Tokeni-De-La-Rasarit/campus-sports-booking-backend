@@ -10,7 +10,11 @@ from app.models.booking import Booking
 from app.models.facility import Facility
 from app.models.time_slot import TimeSlot
 from app.models.user import User
-from app.services import facility_service, notification_service
+from app.services import (
+    facility_service,
+    notification_service,
+    waitlist_offer_service,
+)
 
 # Câte rezervări care nu au început încă poate avea un utilizator odată,
 # ca un singur cont să nu poată ocupa tot calendarul.
@@ -164,6 +168,8 @@ def create_booking(db: Session, user_id: int, slot_id: int) -> Booking:
     SlotAlreadyStartedError, OverlappingBookingError, TooManyBookingsError sau
     SlotNotAvailableError dacă rezervarea nu se poate face.
     """
+    # Un interval ținut pentru o ofertă expirată (KAN-63) se poate elibera acum.
+    waitlist_offer_service.process_expired_offers(db)
     slot = db.get(TimeSlot, slot_id)
     if slot is None:
         raise SlotNotFoundError()
@@ -283,6 +289,8 @@ def cancel_booking(db: Session, user_id: int, booking_id: int) -> None:
         "cancellation",
         notification_service.describe_slot(db.get(Facility, slot.facility_id), slot),
     )
+    # Intervalul eliberat se oferă întâi primului de pe lista de așteptare.
+    waitlist_offer_service.offer_slot(db, slot_id)
     db.commit()
 
 
@@ -375,6 +383,8 @@ def reschedule_booking(
         + " → "
         + notification_service.describe_slot(facility, new_slot),
     )
+    # Intervalul vechi se oferă întâi primului de pe lista lui de așteptare.
+    waitlist_offer_service.offer_slot(db, old_slot.id)
     try:
         db.commit()
     except IntegrityError as error:

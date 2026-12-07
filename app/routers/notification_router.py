@@ -9,7 +9,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.notification import NotificationRead, NotificationUpdate
-from app.services import notification_service
+from app.services import notification_service, waitlist_offer_service
 
 router = APIRouter(prefix="/notificari", tags=["Notificări și Feedback"])
 
@@ -21,6 +21,9 @@ def list_notifications(
     unread_only: Annotated[bool, Query(alias="necitite")] = False,
 ) -> list[NotificationRead]:
     """Notificările utilizatorului autentificat, cele mai noi primele."""
+    # Ofertele expirate de pe lista de așteptare (KAN-63) se rezolvă întâi,
+    # ca utilizatorul să vadă și notificarea „Locul s-a eliberat” a lui.
+    waitlist_offer_service.process_expired_offers(db)
     notifications = notification_service.list_notifications(
         db, current_user.id, unread_only
     )
