@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models.facility import Facility
 from app.models.user import User
 from app.schemas.facility import FacilityData, FacilityFilters, FacilityRead
+from app.schemas.feedback import FacilityFeedbackRead, FeedbackPublicRead
 from app.schemas.maintenance import MaintenanceData, MaintenanceRead
 from app.schemas.regulation import RegulationData, RegulationRead
 from app.schemas.schedule import (
@@ -22,6 +23,7 @@ from app.schemas.schedule import (
 from app.schemas.time_slot import SlotRead
 from app.services import (
     facility_service,
+    feedback_service,
     maintenance_service,
     regulation_service,
     schedule_service,
@@ -107,6 +109,22 @@ def get_facility_regulation(
             detail="Facilitatea nu are regulament.",
         )
     return RegulationRead.from_model(regulation)
+
+
+@router.get("/{facility_id}/feedback", response_model=FacilityFeedbackRead)
+def get_facility_feedback(
+    facility: Facility = Depends(get_existing_facility),
+    db: Session = Depends(get_db),
+) -> FacilityFeedbackRead:
+    """Recenziile publice ale unei facilități și nota medie (KAN-66).
+
+    Lista e publică, deci nu arată cine a scris fiecare recenzie.
+    """
+    reviews = feedback_service.list_facility_feedback(db, facility.id)
+    return FacilityFeedbackRead(
+        average_rating=feedback_service.average_rating(reviews),
+        reviews=[FeedbackPublicRead.from_model(review) for review in reviews],
+    )
 
 
 @router.put("/{facility_id}/regulament", response_model=RegulationRead)
