@@ -101,7 +101,9 @@ CREATE TABLE feedback (
     rating         INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment        TEXT,
     manager_reply  TEXT,
-    created_at     TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+    -- O singură recenzie per utilizator și sală; a doua o înlocuiește (KAN-66).
+    UNIQUE (user_id, facility_id)
 );
 
 -- 10. facility_manager (many-to-many: user <-> facility)

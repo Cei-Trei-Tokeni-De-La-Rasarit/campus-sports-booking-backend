@@ -1,6 +1,7 @@
 """Logica aplicației pentru feedback-ul (recenziile) facilităților."""
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, func, literal_column, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.booking import Booking
@@ -44,22 +45,51 @@ def has_finished_booking(db: Session, user_id: int, facility_id: int) -> bool:
     )
 
 
-def create_feedback(db: Session, user_id: int, data: FeedbackData) -> Feedback:
-    """Salvează recenzia, dacă utilizatorul a folosit deja facilitatea."""
+def save_feedback(
+    db: Session, user_id: int, data: FeedbackData
+) -> tuple[Feedback, bool]:
+    """Salvează recenzia, dacă utilizatorul a folosit deja facilitatea.
+
+    Un utilizator are o singură recenzie per sală: dacă are deja una, nota,
+    comentariul și data se înlocuiesc (răspunsul managerului rămâne).
+    Întoarce recenzia și True dacă a fost creată acum, False dacă a fost
+    actualizată. ON CONFLICT: două cereri trimise deodată nu dau eroare.
+    """
     if db.get(Facility, data.facility_id) is None:
         raise FacilityNotFoundError
     if not has_finished_booking(db, user_id, data.facility_id):
         raise NoFinishedBookingError
-    feedback = Feedback(
+    statement = insert(Feedback).values(
         user_id=user_id,
         facility_id=data.facility_id,
         rating=data.rating,
         comment=data.comment,
     )
-    db.add(feedback)
+    statement = statement.on_conflict_do_update(
+        index_elements=[Feedback.user_id, Feedback.facility_id],
+        set_={
+            "rating": statement.excluded.rating,
+            "comment": statement.excluded.comment,
+            "created_at": func.now(),
+        },
+        # xmax = 0 doar pentru rândul inserat acum, nu pentru cel actualizat.
+    ).returning(Feedback, literal_column("xmax = 0"))
+    feedback, created = db.execute(
+        statement, execution_options={"populate_existing": True}
+    ).one()
     db.commit()
-    db.refresh(feedback)
-    return feedback
+    return feedback, bool(created)
+
+
+def list_user_feedback(db: Session, user_id: int) -> list[Feedback]:
+    """Recenziile scrise de un utilizator, câte una per sală."""
+    return list(
+        db.scalars(
+            select(Feedback)
+            .where(Feedback.user_id == user_id)
+            .order_by(Feedback.facility_id)
+        )
+    )
 
 
 def list_facility_feedback(db: Session, facility_id: int) -> list[Feedback]:

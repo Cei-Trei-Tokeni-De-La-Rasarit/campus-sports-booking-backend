@@ -2,7 +2,14 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Identity, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -12,9 +19,13 @@ class Feedback(Base):
     """Recenzia unui utilizator pentru o facilitate (notă și comentariu)."""
 
     __tablename__ = "feedback"
-    # Aceeași regulă ca în shemas.sql, ca modelul să descrie complet tabelul.
+    # Aceleași reguli ca în shemas.sql, ca modelul să descrie complet tabelul.
     __table_args__ = (
         CheckConstraint("rating BETWEEN 1 AND 5", name="ck_feedback_rating"),
+        # O singură recenzie per utilizator și sală (KAN-66).
+        UniqueConstraint(
+            "user_id", "facility_id", name="feedback_user_id_facility_id_key"
+        ),
     )
 
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
