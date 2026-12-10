@@ -1,0 +1,69 @@
+"""Datele primite și trimise de API pentru feedback (recenziile facilităților)."""
+
+from datetime import datetime, timezone
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.feedback import Feedback
+from app.schemas.base import RequestModel
+from app.schemas.booking import MAX_DB_ID
+
+# Lungimea maximă a unui comentariu (KAN-66).
+MAX_COMMENT_LENGTH = 1000
+
+
+class FeedbackData(RequestModel):
+    """Recenzia primită la `POST /feedback`."""
+
+    # str_strip_whitespace: un comentariu format doar din spații devine gol
+    # și e respins de min_length.
+    model_config = ConfigDict(
+        validate_by_name=True, validate_by_alias=True, str_strip_whitespace=True
+    )
+
+    # strict=True: se acceptă doar numere întregi, nu "5", 4.5 sau true.
+    facility_id: int = Field(alias="facilitate_id", ge=1, le=MAX_DB_ID, strict=True)
+    rating: int = Field(alias="nota", ge=1, le=5, strict=True)
+    comment: str | None = Field(
+        default=None,
+        alias="comentariu",
+        min_length=1,
+        max_length=MAX_COMMENT_LENGTH,
+    )
+
+
+class FeedbackRead(BaseModel):
+    """O recenzie, așa cum este trimisă de API."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    id: int = Field(alias="id")
+    user_id: int = Field(alias="utilizator_id")
+    facility_id: int = Field(alias="facilitate_id")
+    rating: int = Field(alias="nota")
+    comment: str | None = Field(alias="comentariu")
+    manager_reply: str | None = Field(alias="raspuns_manager")
+    created_at: datetime = Field(alias="data")
+
+    @classmethod
+    def from_model(cls, feedback: Feedback) -> "FeedbackRead":
+        """Construiește răspunsul API pornind de la un rând din baza de date."""
+        return cls(
+            id=feedback.id,
+            user_id=feedback.user_id,
+            facility_id=feedback.facility_id,
+            rating=feedback.rating,
+            comment=feedback.comment,
+            manager_reply=feedback.manager_reply,
+            # În bază e salvată în UTC, fără fus orar; îl adăugăm la răspuns.
+            created_at=feedback.created_at.replace(tzinfo=timezone.utc),
+        )
+
+
+class FacilityFeedbackRead(BaseModel):
+    """Recenziile unei facilități și nota medie (null dacă nu are recenzii)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    average_rating: float | None = Field(alias="nota_medie")
+    reviews: list[FeedbackRead] = Field(alias="recenzii")

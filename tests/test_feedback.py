@@ -1,0 +1,257 @@
+"""Testele pentru feedback: trimiterea recenziei și recenziile unei facilități."""
+
+from collections.abc import Callable
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.database import engine
+from app.schemas.feedback import MAX_COMMENT_LENGTH
+
+FACILITY = {
+    "nume": "Teren sintetic 1",
+    "sport": "Fotbal",
+    "locatie": "Complexul sportiv",
+    "capacitate": 10,
+}
+PAST_DAY = (date.today() - timedelta(days=3)).isoformat()
+FUTURE_DAY = (date.today() + timedelta(days=3)).isoformat()
+
+
+def create_facility(client: TestClient, admin_headers: dict[str, str]) -> int:
+    """Adaugă o facilitate prin API și întoarce id-ul ei."""
+    response = client.post("/facilitati", json=FACILITY, headers=admin_headers)
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def add_booking(user_id: int, slot_id: int, status: str = "confirmed") -> None:
+    """Scrie rezervarea direct în bază (API-ul nu rezervă intervale trecute)."""
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO booking (user_id, slot_id, status) "
+                "VALUES (:user_id, :slot_id, :status)"
+            ),
+            {"user_id": user_id, "slot_id": slot_id, "status": status},
+        )
+
+
+@pytest.fixture
+def student_with_finished_booking(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+) -> tuple[int, dict[str, str], int]:
+    """Un student cu o rezervare încheiată; întoarce id, header și facilitatea."""
+    facility_id = create_facility(client, admin_headers)
+    user_id, headers = log_in()
+    slot_id = add_time_slot(facility_id, slot_date=PAST_DAY, status="booked")
+    add_booking(user_id, slot_id)
+    return user_id, headers, facility_id
+
+
+def test_create_feedback_after_finished_booking_returns_201(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    user_id, headers, facility_id = student_with_finished_booking
+
+    response = client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 5, "comentariu": "  Curat.  "},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["utilizator_id"] == user_id
+    assert body["facilitate_id"] == facility_id
+    assert body["nota"] == 5
+    assert body["comentariu"] == "Curat."
+    assert body["raspuns_manager"] is None
+    assert body["data"]
+
+
+def test_create_feedback_without_comment_is_allowed(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+
+    response = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 3}, headers=headers
+    )
+
+    assert response.status_code == 201
+    assert response.json()["comentariu"] is None
+
+
+def test_create_feedback_without_authentication_returns_401(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, _, facility_id = student_with_finished_booking
+
+    response = client.post("/feedback", json={"facilitate_id": facility_id, "nota": 5})
+
+    assert response.status_code == 401
+
+
+def test_create_feedback_without_any_booking_returns_400(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+) -> None:
+    facility_id = create_facility(client, admin_headers)
+    _, headers = log_in()
+
+    response = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 4}, headers=headers
+    )
+
+    assert response.status_code == 400
+    assert "rezervare finalizată" in response.json()["mesaj"]
+
+
+def test_create_feedback_with_only_future_booking_returns_400(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+) -> None:
+    facility_id = create_facility(client, admin_headers)
+    user_id, headers = log_in()
+    add_booking(user_id, add_time_slot(facility_id, slot_date=FUTURE_DAY))
+
+    response = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 4}, headers=headers
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_feedback_with_cancelled_past_booking_returns_400(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+) -> None:
+    facility_id = create_facility(client, admin_headers)
+    user_id, headers = log_in()
+    add_booking(user_id, add_time_slot(facility_id, slot_date=PAST_DAY), "cancelled")
+
+    response = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 4}, headers=headers
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_feedback_with_booking_at_other_facility_returns_400(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    student_with_finished_booking: tuple[int, dict, int],
+) -> None:
+    _, headers, _ = student_with_finished_booking
+    other_facility_id = create_facility(client, admin_headers)
+
+    response = client.post(
+        "/feedback",
+        json={"facilitate_id": other_facility_id, "nota": 4},
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+
+
+def test_create_feedback_for_missing_facility_returns_404(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, _ = student_with_finished_booking
+
+    response = client.post(
+        "/feedback", json={"facilitate_id": 9999, "nota": 4}, headers=headers
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"nota": 5},
+        {"facilitate_id": 1},
+        {"facilitate_id": 1, "nota": 0},
+        {"facilitate_id": 1, "nota": 6},
+        {"facilitate_id": 1, "nota": "5"},
+        {"facilitate_id": 1, "nota": 4.5},
+        {"facilitate_id": 1, "nota": True},
+        {"facilitate_id": "1", "nota": 5},
+        {"facilitate_id": 0, "nota": 5},
+        {"facilitate_id": 1, "nota": 5, "comentariu": "   "},
+        {"facilitate_id": 1, "nota": 5, "comentariu": "a" * (MAX_COMMENT_LENGTH + 1)},
+    ],
+)
+def test_create_feedback_with_invalid_data_returns_400(
+    client: TestClient,
+    student_with_finished_booking: tuple[int, dict, int],
+    payload: dict,
+) -> None:
+    _, headers, _ = student_with_finished_booking
+
+    response = client.post("/feedback", json=payload, headers=headers)
+
+    assert response.status_code == 400
+
+
+def test_comment_at_max_length_is_accepted(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+    comment = "a" * MAX_COMMENT_LENGTH
+
+    response = client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 2, "comentariu": comment},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["comentariu"] == comment
+
+
+def test_get_facility_feedback_is_public_with_average(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+    for rating in (5, 4, 4):
+        client.post(
+            "/feedback",
+            json={"facilitate_id": facility_id, "nota": rating},
+            headers=headers,
+        )
+
+    response = client.get(f"/facilitati/{facility_id}/feedback")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["nota_medie"] == 4.3
+    assert [review["nota"] for review in body["recenzii"]] == [4, 4, 5]
+
+
+def test_get_feedback_for_facility_without_reviews(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    facility_id = create_facility(client, admin_headers)
+
+    response = client.get(f"/facilitati/{facility_id}/feedback")
+
+    assert response.status_code == 200
+    assert response.json() == {"nota_medie": None, "recenzii": []}
+
+
+def test_get_feedback_for_missing_facility_returns_404(client: TestClient) -> None:
+    response = client.get("/facilitati/9999/feedback")
+
+    assert response.status_code == 404

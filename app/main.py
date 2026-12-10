@@ -17,6 +17,7 @@ from app.routers import (
     auth,
     booking_router,
     facility_router,
+    feedback_router,
     notification_router,
     user_router,
     waitlist_router,
@@ -58,6 +59,7 @@ app.include_router(user_router.router)
 app.include_router(booking_router.router)
 app.include_router(notification_router.router)
 app.include_router(waitlist_router.router)
+app.include_router(feedback_router.router)
 
 
 @app.exception_handler(StarletteHTTPException)
