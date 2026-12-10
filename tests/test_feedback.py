@@ -255,3 +255,168 @@ def test_get_feedback_for_missing_facility_returns_404(client: TestClient) -> No
     response = client.get("/facilitati/9999/feedback")
 
     assert response.status_code == 404
+
+
+# Răspunsul managerului (KAN-67)
+
+
+def make_manager(
+    log_in: Callable[..., tuple[int, dict[str, str]]], facility_ids: list[int]
+) -> dict[str, str]:
+    """Creează un manager cu facilitățile date și întoarce header-ul lui."""
+    manager_id, headers = log_in("manager.feedback@usv.ro")
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE \"user\" SET role = 'manager' WHERE id = :id"),
+            {"id": manager_id},
+        )
+        for facility_id in facility_ids:
+            connection.execute(
+                text(
+                    "INSERT INTO facility_manager (manager_id, facility_id) "
+                    "VALUES (:manager_id, :facility_id)"
+                ),
+                {"manager_id": manager_id, "facility_id": facility_id},
+            )
+    return headers
+
+
+@pytest.fixture
+def feedback_id(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> int:
+    """O recenzie trimisă de student; întoarce id-ul ei."""
+    _, headers, facility_id = student_with_finished_booking
+    response = client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 2, "comentariu": "Becuri arse."},
+        headers=headers,
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def test_assigned_manager_can_reply(
+    client: TestClient,
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    student_with_finished_booking: tuple[int, dict, int],
+    feedback_id: int,
+) -> None:
+    _, _, facility_id = student_with_finished_booking
+    headers = make_manager(log_in, [facility_id])
+
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns",
+        json={"raspuns_manager": "  Mulțumim! Becurile au fost înlocuite.  "},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["raspuns_manager"] == (
+        "Mulțumim! Becurile au fost înlocuite."
+    )
+    reviews = client.get(f"/facilitati/{facility_id}/feedback").json()["recenzii"]
+    assert reviews[0]["raspuns_manager"] == "Mulțumim! Becurile au fost înlocuite."
+
+
+def test_reply_can_be_replaced(
+    client: TestClient,
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    student_with_finished_booking: tuple[int, dict, int],
+    feedback_id: int,
+) -> None:
+    _, _, facility_id = student_with_finished_booking
+    headers = make_manager(log_in, [facility_id])
+    url = f"/feedback/{feedback_id}/raspuns"
+    client.put(url, json={"raspuns_manager": "Primul."}, headers=headers)
+
+    response = client.put(url, json={"raspuns_manager": "Al doilea."}, headers=headers)
+
+    assert response.json()["raspuns_manager"] == "Al doilea."
+
+
+def test_admin_can_reply_to_any_feedback(
+    client: TestClient, admin_headers: dict[str, str], feedback_id: int
+) -> None:
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns",
+        json={"raspuns_manager": "Am notat."},
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+
+def test_manager_of_other_facility_gets_403(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    feedback_id: int,
+) -> None:
+    headers = make_manager(log_in, [create_facility(client, admin_headers)])
+
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns",
+        json={"raspuns_manager": "Nu e sala mea."},
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_student_cannot_reply(
+    client: TestClient,
+    student_with_finished_booking: tuple[int, dict, int],
+    feedback_id: int,
+) -> None:
+    _, headers, _ = student_with_finished_booking
+
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns",
+        json={"raspuns_manager": "Îmi răspund singur."},
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_reply_without_authentication_returns_401(
+    client: TestClient, feedback_id: int
+) -> None:
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns", json={"raspuns_manager": "Salut."}
+    )
+
+    assert response.status_code == 401
+
+
+def test_reply_to_missing_feedback_returns_404(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    response = client.put(
+        "/feedback/9999/raspuns",
+        json={"raspuns_manager": "Salut."},
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"raspuns_manager": ""},
+        {"raspuns_manager": "   "},
+        {"raspuns_manager": 5},
+        {"raspuns_manager": "a" * (MAX_COMMENT_LENGTH + 1)},
+    ],
+)
+def test_reply_with_invalid_data_returns_400(
+    client: TestClient, admin_headers: dict[str, str], feedback_id: int, payload: dict
+) -> None:
+    response = client.put(
+        f"/feedback/{feedback_id}/raspuns", json=payload, headers=admin_headers
+    )
+
+    assert response.status_code == 400

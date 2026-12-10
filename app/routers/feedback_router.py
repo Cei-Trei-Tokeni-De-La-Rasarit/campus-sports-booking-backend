@@ -3,10 +3,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.dependencies import require_manager_or_admin
 from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.schemas.feedback import FeedbackData, FeedbackRead
+from app.schemas.feedback import FeedbackData, FeedbackRead, ReplyData
 from app.services import feedback_service
 
 router = APIRouter(prefix="/feedback", tags=["Notificări și Feedback"])
@@ -32,5 +33,29 @@ def create_feedback(
                 "Poți lăsa o recenzie doar după o rezervare finalizată "
                 "la această facilitate."
             ),
+        ) from error
+    return FeedbackRead.from_model(feedback)
+
+
+@router.put("/{feedback_id}/raspuns", response_model=FeedbackRead)
+def reply_to_feedback(
+    feedback_id: int,
+    data: ReplyData,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> FeedbackRead:
+    """Răspunde public la o recenzie (managerul facilității sau administratorul)."""
+    try:
+        feedback = feedback_service.reply_to_feedback(
+            db, current_user, feedback_id, data.reply
+        )
+    except feedback_service.FeedbackNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Recenzia nu există."
+        ) from error
+    except feedback_service.NotFacilityManagerError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Poți răspunde doar la recenziile facilităților alocate ție.",
         ) from error
     return FeedbackRead.from_model(feedback)

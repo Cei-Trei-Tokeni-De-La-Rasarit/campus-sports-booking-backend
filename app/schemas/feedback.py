@@ -32,6 +32,18 @@ class FeedbackData(RequestModel):
     )
 
 
+class ReplyData(RequestModel):
+    """Răspunsul managerului primit la `PUT /feedback/{id}/raspuns` (KAN-67)."""
+
+    model_config = ConfigDict(
+        validate_by_name=True, validate_by_alias=True, str_strip_whitespace=True
+    )
+
+    reply: str = Field(
+        alias="raspuns_manager", min_length=1, max_length=MAX_COMMENT_LENGTH
+    )
+
+
 class FeedbackRead(BaseModel):
     """O recenzie, așa cum este trimisă de API."""
 
