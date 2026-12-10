@@ -8,12 +8,22 @@ from app.models.booking import Booking
 from app.models.facility import Facility
 from app.models.feedback import Feedback
 from app.models.time_slot import TimeSlot
+from app.models.user import User
 from app.schemas.feedback import FeedbackData
+from app.services import user_service
 from app.services.facility_service import romania_now
 
 
 class FacilityNotFoundError(Exception):
     """Facilitatea pentru care se trimite feedback nu există."""
+
+
+class FeedbackNotFoundError(Exception):
+    """Recenzia cerută nu există."""
+
+
+class NotFacilityManagerError(Exception):
+    """Managerul nu are alocată facilitatea recenziei."""
 
 
 class NoFinishedBookingError(Exception):
@@ -112,3 +122,23 @@ def average_rating(reviews: list[Feedback]) -> float | None:
     if not reviews:
         return None
     return round(sum(review.rating for review in reviews) / len(reviews), 1)
+
+
+def reply_to_feedback(
+    db: Session, user: User, feedback_id: int, reply: str
+) -> Feedback:
+    """Salvează (sau înlocuiește) răspunsul public la o recenzie.
+
+    Răspunde administratorul sau managerul căruia îi e alocată facilitatea.
+    """
+    feedback = db.get(Feedback, feedback_id)
+    if feedback is None:
+        raise FeedbackNotFoundError
+    if user.role == "manager" and not user_service.manages_facility(
+        db, user.id, feedback.facility_id
+    ):
+        raise NotFacilityManagerError
+    feedback.manager_reply = reply
+    db.commit()
+    db.refresh(feedback)
+    return feedback
