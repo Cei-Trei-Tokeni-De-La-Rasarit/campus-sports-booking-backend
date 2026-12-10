@@ -72,10 +72,29 @@ class FeedbackRead(BaseModel):
         )
 
 
+class FeedbackPublicRead(BaseModel):
+    """O recenzie din lista publică a unei săli, fără id-ul autorului."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    id: int = Field(alias="id")
+    facility_id: int = Field(alias="facilitate_id")
+    rating: int = Field(alias="nota")
+    comment: str | None = Field(alias="comentariu")
+    manager_reply: str | None = Field(alias="raspuns_manager")
+    created_at: datetime = Field(alias="data")
+
+    @classmethod
+    def from_model(cls, feedback: Feedback) -> "FeedbackPublicRead":
+        """Construiește răspunsul public pornind de la un rând din baza de date."""
+        full = FeedbackRead.from_model(feedback)
+        return cls(**full.model_dump(exclude={"user_id"}))
+
+
 class FacilityFeedbackRead(BaseModel):
     """Recenziile unei facilități și nota medie (null dacă nu are recenzii)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
     average_rating: float | None = Field(alias="nota_medie")
-    reviews: list[FeedbackRead] = Field(alias="recenzii")
+    reviews: list[FeedbackPublicRead] = Field(alias="recenzii")
