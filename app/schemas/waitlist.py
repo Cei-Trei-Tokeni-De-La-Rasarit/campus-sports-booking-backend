@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.waitlist_entry import WaitlistEntry
 from app.schemas.base import RequestModel
-from app.schemas.booking import MAX_DB_ID
+from app.schemas.booking import MAX_DB_ID, RulesAcceptance
 from app.schemas.time_slot import SlotRead
 from app.services.waitlist_offer_service import OFFER_WINDOW
 
@@ -22,6 +22,11 @@ class WaitlistJoin(RequestModel):
 
     # strict=True: se acceptă doar numere întregi, nu "12", 12.5 sau true.
     slot_id: int = Field(alias="slot_id", ge=1, le=MAX_DB_ID, strict=True)
+
+
+class WaitlistConfirm(RulesAcceptance):
+    """Datele trimise la preluarea intervalului eliberat (KAN-140): ca la o
+    rezervare normală, regulamentul sălii trebuie acceptat."""
 
 
 class WaitlistEntryRead(BaseModel):

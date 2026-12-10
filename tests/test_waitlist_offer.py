@@ -89,9 +89,14 @@ def cancel(client: TestClient, headers: dict, booking_id: int) -> None:
     assert response.status_code == 204, response.json()
 
 
-def confirm(client: TestClient, headers: dict, entry_id: int):
-    """Trimite cererea de confirmare a ofertei."""
-    return client.post(f"/lista-asteptare/{entry_id}/confirmare", headers=headers)
+def confirm(client: TestClient, headers: dict, entry_id: int, body: object = None):
+    """Trimite cererea de confirmare a ofertei, implicit cu regulamentul
+    acceptat (KAN-140)."""
+    if body is None:
+        body = {"regulament_acceptat": True}
+    return client.post(
+        f"/lista-asteptare/{entry_id}/confirmare", json=body, headers=headers
+    )
 
 
 def entries(client: TestClient, headers: dict) -> list[dict]:
@@ -284,6 +289,61 @@ def test_confirm_missing_entry(
 
     assert response.status_code == 404
     assert response.json() == {"mesaj": "Înscrierea nu există."}
+
+
+# Regulamentul (KAN-140): ca la o rezervare normală, trebuie acceptat.
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"regulament_acceptat": False},
+        {"regulament_acceptat": "true"},
+        {"regulament_acceptat": 1},
+        {"regulament_acceptat": None},
+        {},
+    ],
+)
+def test_confirm_without_accepted_rules_returns_400(
+    client: TestClient, first: Account, offered: tuple, slot: int, body: dict
+) -> None:
+    response = confirm(client, first[1], offered[0], body)
+
+    assert response.status_code == 400
+    assert "regulament_acceptat" in response.json()["mesaj"]
+    # Oferta rămâne: intervalul e încă ținut pentru primul de pe listă și
+    # se poate prelua corect, cu regulamentul acceptat.
+    assert slot_status(slot) == "booked"
+    assert entries(client, first[1])[0]["oferta_expira_la"] is not None
+    assert confirm(client, first[1], offered[0]).status_code == 201
+
+
+def test_confirm_with_rules_refused_explains_why(
+    client: TestClient, first: Account, offered: tuple
+) -> None:
+    response = confirm(client, first[1], offered[0], {"regulament_acceptat": False})
+
+    assert "Trebuie să accepți regulamentul" in response.json()["mesaj"]
+
+
+def test_confirm_without_a_body_returns_400(
+    client: TestClient, first: Account, offered: tuple
+) -> None:
+    response = client.post(
+        f"/lista-asteptare/{offered[0]}/confirmare", headers=first[1]
+    )
+
+    assert response.status_code == 400
+
+
+def test_rules_are_checked_before_the_offer(
+    client: TestClient, second: Account, offered: tuple
+) -> None:
+    # Al doilea nu are ofertă (ar primi 409), dar regulamentul se verifică
+    # întâi, ca la rezervarea normală.
+    response = confirm(client, second[1], offered[1], {"regulament_acceptat": False})
+
+    assert response.status_code == 400
 
 
 def test_confirm_requires_a_token(client: TestClient, offered: tuple) -> None:

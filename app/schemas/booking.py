@@ -26,13 +26,16 @@ STATUS_FROM_DB: dict[str, str] = {
 MAX_DB_ID = 2_147_483_647
 
 
-class BookingCreate(RequestModel):
-    """Datele trimise la rezervarea unui slot."""
+class RulesAcceptance(RequestModel):
+    """Acceptarea regulamentului sălii, cerută la orice rezervare.
+
+    O moștenesc rezervarea normală și preluarea din lista de așteptare
+    (KAN-140), ca regula și mesajul să fie aceleași pe ambele căi.
+    """
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
-    # strict=True: se acceptă doar numere întregi, nu "12", 12.5 sau true.
-    slot_id: int = Field(alias="slot_id", ge=1, le=MAX_DB_ID, strict=True)
+    # strict=True: se acceptă doar true sau false, nu "true" sau 1.
     rules_accepted: bool = Field(alias="regulament_acceptat", strict=True)
 
     @field_validator("rules_accepted")
@@ -42,6 +45,13 @@ class BookingCreate(RequestModel):
         if not accepted:
             raise ValueError("Trebuie să accepți regulamentul sălii.")
         return accepted
+
+
+class BookingCreate(RulesAcceptance):
+    """Datele trimise la rezervarea unui slot."""
+
+    # strict=True: se acceptă doar numere întregi, nu "12", 12.5 sau true.
+    slot_id: int = Field(alias="slot_id", ge=1, le=MAX_DB_ID, strict=True)
 
 
 class BookingReschedule(RequestModel):

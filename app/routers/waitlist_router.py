@@ -7,7 +7,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.booking import BookingRead
-from app.schemas.waitlist import WaitlistEntryRead, WaitlistJoin
+from app.schemas.waitlist import WaitlistConfirm, WaitlistEntryRead, WaitlistJoin
 from app.services import booking_service, waitlist_service
 
 router = APIRouter(prefix="/lista-asteptare", tags=["Rezervări"])
@@ -124,10 +124,15 @@ def leave_waitlist(
 )
 def confirm_offer(
     entry_id: int,
+    data: WaitlistConfirm,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BookingRead:
-    """Preia slotul eliberat: înscrierea devine rezervare (KAN-63)."""
+    """Preia slotul eliberat: înscrierea devine rezervare (KAN-63).
+
+    Ca la o rezervare normală, regulamentul sălii trebuie acceptat (KAN-140);
+    fără el, schema dă 400 înaintea oricărei alte verificări.
+    """
     try:
         booking = waitlist_service.confirm_offer(db, current_user.id, entry_id)
     except tuple(CONFIRM_ERRORS) as error:
