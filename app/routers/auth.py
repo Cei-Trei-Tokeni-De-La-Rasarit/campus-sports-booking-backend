@@ -13,11 +13,17 @@ from app.schemas.user import (
     PasswordResetConfirm,
     PasswordResetRequest,
     TokenResponse,
+    UserAdminRead,
     UserLogin,
     UserRead,
     UserRegister,
 )
-from app.services import auth_service, login_limit_service, password_reset_service
+from app.services import (
+    auth_service,
+    login_limit_service,
+    password_reset_service,
+    user_service,
+)
 
 router = APIRouter(prefix="/auth", tags=["Utilizatori"])
 users_router = APIRouter(prefix="/utilizatori", tags=["Utilizatori"])
@@ -137,7 +143,19 @@ def confirm_password_reset(
     )
 
 
-@users_router.get("/eu", response_model=UserRead)
-def get_me(current_user: User = Depends(get_current_user)) -> UserRead:
-    """Returnează profilul utilizatorului autentificat curent."""
-    return UserRead.from_model(current_user)
+@users_router.get("/eu", response_model=UserAdminRead)
+def get_me(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> UserAdminRead:
+    """Returnează profilul utilizatorului autentificat curent.
+
+    Managerul primește și `facilitati_alocate`, ca pagina „Feedback primit”
+    să arate doar sălile lui (KAN-67); pentru celelalte roluri lista e goală.
+    """
+    assigned: list[int] = []
+    if current_user.role == "manager":
+        assigned = user_service.get_assigned_facility_ids(db, current_user.id)
+    return UserAdminRead(
+        **UserRead.from_model(current_user).model_dump(),
+        assigned_facility_ids=assigned,
+    )

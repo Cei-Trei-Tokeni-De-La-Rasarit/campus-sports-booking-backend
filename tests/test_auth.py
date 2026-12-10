@@ -240,7 +240,7 @@ def test_login_returns_token_and_current_user(client: TestClient) -> None:
         headers={"Authorization": f"Bearer {data['token']}"},
     )
     assert me_response.status_code == 200
-    assert me_response.json() == data["utilizator"]
+    assert me_response.json() == {**data["utilizator"], "facilitati_alocate": []}
 
 
 def test_login_with_invalid_credentials_returns_401(client: TestClient) -> None:

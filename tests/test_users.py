@@ -242,7 +242,9 @@ def test_new_role_applies_to_the_existing_token(
 
     assert assigned.status_code == 200
     assert other.status_code == 403
-    assert client.get("/utilizatori/eu", headers=headers).json()["rol"] == "manager"
+    me = client.get("/utilizatori/eu", headers=headers).json()
+    assert me["rol"] == "manager"
+    assert me["facilitati_alocate"] == [facilities[0]]
 
 
 def test_deleted_facility_disappears_from_allocations(
