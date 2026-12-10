@@ -222,14 +222,30 @@ def test_comment_at_max_length_is_accepted(
 
 
 def test_get_facility_feedback_is_public_with_average(
-    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+    client: TestClient,
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+    student_with_finished_booking: tuple[int, dict, int],
 ) -> None:
-    _, headers, facility_id = student_with_finished_booking
-    for rating in (5, 4, 4):
+    _, first_headers, facility_id = student_with_finished_booking
+    headers = [first_headers]
+    for index in (2, 3):
+        user_id, other_headers = log_in(f"student.{index}@student.usv.ro")
+        add_booking(
+            user_id,
+            add_time_slot(
+                facility_id,
+                slot_date=PAST_DAY,
+                start_time=f"1{index}:00",
+                end_time=f"1{index}:30",
+            ),
+        )
+        headers.append(other_headers)
+    for rating, user_headers in zip((5, 4, 4), headers, strict=True):
         client.post(
             "/feedback",
             json={"facilitate_id": facility_id, "nota": rating},
-            headers=headers,
+            headers=user_headers,
         )
 
     response = client.get(f"/facilitati/{facility_id}/feedback")
@@ -238,6 +254,91 @@ def test_get_facility_feedback_is_public_with_average(
     body = response.json()
     assert body["nota_medie"] == 4.3
     assert [review["nota"] for review in body["recenzii"]] == [4, 4, 5]
+
+
+def test_second_feedback_replaces_the_first_and_returns_200(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+    first = client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 1, "comentariu": "Murdar."},
+        headers=headers,
+    )
+
+    second = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 4}, headers=headers
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["nota"] == 4
+    assert second.json()["comentariu"] is None
+    body = client.get(f"/facilitati/{facility_id}/feedback").json()
+    assert len(body["recenzii"]) == 1
+    assert body["nota_medie"] == 4.0
+
+
+def test_several_finished_bookings_still_give_one_review(
+    client: TestClient,
+    add_time_slot: Callable[..., int],
+    student_with_finished_booking: tuple[int, dict, int],
+) -> None:
+    user_id, headers, facility_id = student_with_finished_booking
+    for hour in ("12", "14"):
+        slot_id = add_time_slot(
+            facility_id,
+            slot_date=PAST_DAY,
+            start_time=f"{hour}:00",
+            end_time=f"{hour}:30",
+            status="booked",
+        )
+        add_booking(user_id, slot_id)
+
+    for rating in (5, 5, 5):
+        client.post(
+            "/feedback",
+            json={"facilitate_id": facility_id, "nota": rating},
+            headers=headers,
+        )
+
+    assert (
+        len(client.get(f"/facilitati/{facility_id}/feedback").json()["recenzii"]) == 1
+    )
+
+
+def test_my_feedback_lists_only_own_reviews(
+    client: TestClient,
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+    student_with_finished_booking: tuple[int, dict, int],
+) -> None:
+    user_id, headers, facility_id = student_with_finished_booking
+    client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 3}, headers=headers
+    )
+    other_id, other_headers = log_in("alt.student@student.usv.ro")
+    add_booking(
+        other_id,
+        add_time_slot(
+            facility_id, slot_date=PAST_DAY, start_time="15:00", end_time="15:30"
+        ),
+    )
+    client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 5},
+        headers=other_headers,
+    )
+
+    response = client.get("/feedback/mele", headers=headers)
+
+    assert response.status_code == 200
+    assert [(r["utilizator_id"], r["nota"]) for r in response.json()] == [(user_id, 3)]
+
+
+def test_my_feedback_without_authentication_returns_401(client: TestClient) -> None:
+    assert client.get("/feedback/mele").status_code == 401
 
 
 def test_get_feedback_for_facility_without_reviews(
@@ -420,3 +521,28 @@ def test_reply_with_invalid_data_returns_400(
     )
 
     assert response.status_code == 400
+
+
+def test_manager_reply_stays_when_student_edits_review(
+    client: TestClient,
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    student_with_finished_booking: tuple[int, dict, int],
+    feedback_id: int,
+) -> None:
+    _, student_headers, facility_id = student_with_finished_booking
+    manager_headers = make_manager(log_in, [facility_id])
+    client.put(
+        f"/feedback/{feedback_id}/raspuns",
+        json={"raspuns_manager": "Am schimbat becurile."},
+        headers=manager_headers,
+    )
+
+    response = client.post(
+        "/feedback",
+        json={"facilitate_id": facility_id, "nota": 5},
+        headers=student_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == feedback_id
+    assert response.json()["raspuns_manager"] == "Am schimbat becurile."
