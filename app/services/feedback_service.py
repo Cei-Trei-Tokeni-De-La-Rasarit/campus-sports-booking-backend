@@ -59,18 +59,22 @@ def save_feedback(
         raise FacilityNotFoundError
     if not has_finished_booking(db, user_id, data.facility_id):
         raise NoFinishedBookingError
+    # Data se salvează în UTC, ca la rezervări: FeedbackRead o trimite ca UTC,
+    # iar now() ar da ora serverului bazei (pe o bază locală, ora României).
+    now_utc = func.timezone("UTC", func.now())
     statement = insert(Feedback).values(
         user_id=user_id,
         facility_id=data.facility_id,
         rating=data.rating,
         comment=data.comment,
+        created_at=now_utc,
     )
     statement = statement.on_conflict_do_update(
         index_elements=[Feedback.user_id, Feedback.facility_id],
         set_={
             "rating": statement.excluded.rating,
             "comment": statement.excluded.comment,
-            "created_at": func.now(),
+            "created_at": now_utc,
         },
         # xmax = 0 doar pentru rândul inserat acum, nu pentru cel actualizat.
     ).returning(Feedback, literal_column("xmax = 0"))

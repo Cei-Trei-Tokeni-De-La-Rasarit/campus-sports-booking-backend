@@ -1,7 +1,7 @@
 """Testele pentru feedback: trimiterea recenziei și recenziile unei facilități."""
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -339,6 +339,37 @@ def test_my_feedback_lists_only_own_reviews(
 
 def test_my_feedback_without_authentication_returns_401(client: TestClient) -> None:
     assert client.get("/feedback/mele").status_code == 401
+
+
+def test_public_feedback_does_not_show_the_author(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+    client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 3}, headers=headers
+    )
+
+    review = client.get(f"/facilitati/{facility_id}/feedback").json()["recenzii"][0]
+
+    assert "utilizator_id" not in review
+    assert review["nota"] == 3
+
+
+def test_feedback_date_is_utc(
+    client: TestClient, student_with_finished_booking: tuple[int, dict, int]
+) -> None:
+    _, headers, facility_id = student_with_finished_booking
+    created = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 4}, headers=headers
+    ).json()["data"]
+    updated = client.post(
+        "/feedback", json={"facilitate_id": facility_id, "nota": 5}, headers=headers
+    ).json()["data"]
+
+    # Pe o bază locală cu ora României, now() ar da o diferență de 2 ore.
+    now = datetime.now(UTC)
+    for value in (created, updated):
+        assert abs(datetime.fromisoformat(value) - now) < timedelta(minutes=2)
 
 
 def test_get_feedback_for_facility_without_reviews(
