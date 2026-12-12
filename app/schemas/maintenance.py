@@ -78,3 +78,35 @@ class MaintenanceRead(BaseModel):
             reason=maintenance.reason,
             cancelled_bookings=cancelled_bookings,
         )
+
+
+class ActiveMaintenanceRead(BaseModel):
+    """O mentenanță care nu s-a încheiat, în lista unei facilități (KAN-154)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    id: int = Field(alias="id")
+    facility_id: int = Field(alias="facilitate_id")
+    starts_at: datetime = Field(alias="data_start")
+    ends_at: datetime = Field(alias="data_sfarsit")
+    reason: str | None = Field(alias="motiv")
+
+    @classmethod
+    def from_model(cls, maintenance: Maintenance) -> "ActiveMaintenanceRead":
+        """Construiește răspunsul API pornind de la un rând din baza de date."""
+        return cls(
+            id=maintenance.id,
+            facility_id=maintenance.facility_id,
+            starts_at=maintenance.starts_at,
+            ends_at=maintenance.ends_at,
+            reason=maintenance.reason,
+        )
+
+
+class MaintenanceCancelled(BaseModel):
+    """Răspunsul la ștergerea unei mentenanțe (KAN-154)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    # Câte intervale au redevenit libere.
+    freed_slots: int = Field(alias="intervale_deblocate")
