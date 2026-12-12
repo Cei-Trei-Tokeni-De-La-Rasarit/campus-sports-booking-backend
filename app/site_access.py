@@ -70,6 +70,8 @@ ACCESS_PAGE_STYLE = """\
 """
 # Doar acest stil are voie să se aplice (după amprenta lui), fără scripturi
 # și fără resurse externe; formularul poate trimite doar către același site.
+# Browserul calculează amprenta pe tot textul dintre <style> și </style>, deci
+# în pagină stilul se pune lipit de etichete, exact ca aici.
 ACCESS_PAGE_CSP = (
     "default-src 'none'; style-src 'sha256-"
     + base64.b64encode(hashlib.sha256(ACCESS_PAGE_STYLE.encode()).digest()).decode()
@@ -83,8 +85,7 @@ ACCESS_PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Acces - Campus Sports Booking</title>
-<style>
-{style}</style>
+<style>{style}</style>
 </head>
 <body>
 <main>
