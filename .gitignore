@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Frontend-ul construit pentru varianta online (KAN-150)
+frontend-dist/

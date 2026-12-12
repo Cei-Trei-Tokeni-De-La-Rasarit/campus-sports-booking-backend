@@ -138,9 +138,84 @@ Fiecare răspuns al API-ului are antetele de securitate (`app/security_headers.p
 (`/docs`, `/redoc`) primesc un CSP separat, care permite scripturile Swagger și ReDoc de pe
 `cdn.jsdelivr.net`.
 
-La publicarea aplicației, aceleași antete (plus `Strict-Transport-Security`, când e HTTPS)
-se adaugă și în serverul care livrează frontend-ul (de exemplu, nginx sau setările
-hosting-ului), pentru că backend-ul nu controlează paginile frontend-ului.
+În varianta online (mai jos), backend-ul livrează și frontend-ul: paginile React primesc
+aceleași antete, un CSP care permite doar resurse de pe același site și
+`Strict-Transport-Security`.
+
+## Varianta online (pentru beneficiar)
+
+Varianta online (KAN-150) e un singur serviciu: backend-ul servește și frontend-ul
+construit, pe aceeași adresă. Nimic din aplicație nu se vede până nu treci de pagina
+`/acces`, cu **parola de acces** dată de echipă.
+
+| Adresa | Ce este |
+| --- | --- |
+| `/acces` | pagina cu parola de acces (singura vizibilă fără parolă) |
+| `/sanatate` | verificarea serviciului, pentru găzduire (`{"status": "ok"}`) |
+| `/api/...` | API-ul, ca local (de exemplu `/api/facilitati`); fără `/docs` și `/redoc` |
+| orice altceva | frontend-ul (paginile React) |
+
+Cum e protejată:
+- parola corectă dă un cookie semnat, valabil 7 zile (`HttpOnly`, `Secure`,
+  `SameSite=Strict`); fără el, paginile trimit la `/acces`, iar API-ul răspunde 401;
+- după 5 parole greșite din aceeași adresă în 15 minute, răspunsul e 429 (pe Render,
+  adresa vine din `X-Forwarded-For`, cu `TRUST_PROXY=true`);
+- formularul de acces trimis de pe alt site e refuzat (`Sec-Fetch-Site`, `Origin`);
+- pe server stă doar codul bcrypt al parolei (`ACCESS_PASSWORD_HASH`); schimbarea
+  parolei anulează toate cookie-urile date înainte;
+- conturile de demo online au altă parolă decât cea din `seed.sql` (care e publică);
+- emailurile nu pleacă (`EMAIL_MODE=consola`).
+
+Codul: `app/online.py` (site-ul), `app/site_access.py` (poarta), `Dockerfile`,
+`render.yaml`. Local, `uvicorn app.main:app` merge ca până acum, fără poartă.
+
+### Publicarea pe Render (o singură dată)
+
+1. **Baza de date.** În Neon, creează o bază nouă, doar pentru demo (nu folosi baza de
+   dezvoltare a echipei). Încarcă schema și datele, cu parola nouă a conturilor de demo
+   (o scrii de două ori; nu apare pe ecran):
+   ```powershell
+   $env:ONLINE_DATABASE_URL = "postgresql+psycopg://..."   # adresa bazei noi
+   python scripts/setup_online_database.py --confirma <numele-bazei>
+   Remove-Item Env:ONLINE_DATABASE_URL
+   ```
+   Scriptul golește baza dată, deci cere numele ei ca o confirmare.
+2. **Parola de acces.** Generează codul ei bcrypt (parola nu apare pe ecran și nu se
+   salvează nicăieri):
+   ```powershell
+   python scripts/hash_access_password.py
+   ```
+3. **Serviciul.** Pe render.com: New → Blueprint → repository-ul backend-ului. Render
+   citește `render.yaml` și cere valorile marcate `sync: false`:
+   - `DATABASE_URL`: adresa bazei de la pasul 1;
+   - `ACCESS_PASSWORD_HASH`: codul de la pasul 2;
+   - `FRONTEND_URL` și `CORS_ORIGINS`: adresa serviciului (`https://<nume>.onrender.com`).
+
+   `SECRET_KEY` o generează Render. Imaginea (`Dockerfile`) construiește frontend-ul din
+   ramura `main` a repository-ului lui, cu API-ul la `/api`.
+4. **Verificarea.** Într-o fereastră privată: orice adresă duce la `/acces`,
+   `/api/facilitati` dă 401; cu parola, autentificarea, catalogul și o rezervare merg.
+
+Serverul nu pornește fără un `ACCESS_PASSWORD_HASH` valid, ca site-ul să nu ajungă
+din greșeală deschis tuturor. Pe planul gratuit, serviciul „adoarme” după 15 minute fără
+vizite; prima cerere după aceea durează aproximativ un minut.
+
+Parola de acces și parola conturilor de demo nu se pun în cod, pe GitHub sau în chat;
+le dă echipa beneficiarilor direct. Pentru o parolă nouă, repetă pasul 2 și schimbă
+`ACCESS_PASSWORD_HASH` în Render.
+
+Scanările de securitate (ZAP) se fac doar pe varianta locală, nu pe cea online.
+
+### Varianta online pe calculatorul tău
+
+Pentru încercări înainte de publicare (cu frontend-ul construit cu
+`VITE_API_URL=/api npm run build` și copiat în `frontend-dist/`):
+```powershell
+$env:ACCESS_PASSWORD_HASH = "<codul de la hash_access_password.py>"
+uvicorn app.online:create_site_from_environment --factory --port 8002
+```
+Cookie-ul fiind `Secure`, browserul îl păstrează pe `http://localhost`, dar nu pe alte
+adrese fără HTTPS.
 
 ## Teste
 

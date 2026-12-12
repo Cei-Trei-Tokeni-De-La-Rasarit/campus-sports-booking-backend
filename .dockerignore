@@ -1,0 +1,15 @@
+# Ce nu intră în imaginea Docker a variantei online (KAN-150).
+.env
+.env.*
+.venv/
+.git/
+.github/
+.claude/
+tests/
+scripts/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+frontend-dist/
+jmeter.log
