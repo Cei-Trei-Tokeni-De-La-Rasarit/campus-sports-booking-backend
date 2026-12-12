@@ -15,6 +15,7 @@ from app.schemas.user import (
     TokenResponse,
     UserAdminRead,
     UserLogin,
+    UserPreferencesUpdate,
     UserRead,
     UserRegister,
 )
@@ -152,10 +153,28 @@ def get_me(
     Managerul primește și `facilitati_alocate`, ca pagina „Feedback primit”
     să arate doar sălile lui (KAN-67); pentru celelalte roluri lista e goală.
     """
+    return profile(db, current_user)
+
+
+@users_router.patch("/eu", response_model=UserAdminRead)
+def update_my_preferences(
+    data: UserPreferencesUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserAdminRead:
+    """Pornește sau oprește notificările pe email (KAN-65)."""
+    user = user_service.set_email_notifications(
+        db, current_user, data.email_notifications
+    )
+    return profile(db, user)
+
+
+def profile(db: Session, user: User) -> UserAdminRead:
+    """Profilul utilizatorului; managerul primește și sălile alocate."""
     assigned: list[int] = []
-    if current_user.role == "manager":
-        assigned = user_service.get_assigned_facility_ids(db, current_user.id)
+    if user.role == "manager":
+        assigned = user_service.get_assigned_facility_ids(db, user.id)
     return UserAdminRead(
-        **UserRead.from_model(current_user).model_dump(),
+        **UserRead.from_model(user).model_dump(),
         assigned_facility_ids=assigned,
     )

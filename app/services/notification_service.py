@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.facility import Facility
 from app.models.notification import Notification
 from app.models.time_slot import TimeSlot
-from app.services import facility_service
+from app.services import facility_service, notification_email_service
 
 WEEKDAYS = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"]
 MONTHS = [
@@ -45,6 +45,8 @@ def add_notification(db: Session, user_id: int, type_: str, message: str) -> Non
 
     Se salvează odată cu operația care a produs-o (rezervarea sau anularea),
     în aceeași tranzacție: dacă operația eșuează, nu rămâne nici notificarea.
+    Cu `notificari_email` activ, notificarea pleacă și pe email, după commit
+    (KAN-65).
     """
     db.add(
         Notification(
@@ -55,6 +57,7 @@ def add_notification(db: Session, user_id: int, type_: str, message: str) -> Non
             created_at=func.timezone("UTC", func.now()),
         )
     )
+    notification_email_service.queue_email(db, user_id, type_, message)
 
 
 def list_notifications(
