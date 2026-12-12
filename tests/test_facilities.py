@@ -169,7 +169,13 @@ def test_delete_facility_with_bookings_returns_409_and_keeps_it(
 REQUIRED_FIELDS = ["nume", "sport", "locatie", "capacitate"]
 TEXT_FIELDS = ["nume", "sport", "locatie"]
 # Lungimea maximă a fiecărui câmp text, ca în baza de date.
-MAX_LENGTHS = {"nume": 100, "sport": 50, "locatie": 150, "program": 200}
+MAX_LENGTHS = {
+    "nume": 100,
+    "sport": 50,
+    "locatie": 150,
+    "program": 200,
+    "descriere": 1000,
+}
 # Un id mai mare decât poate stoca o coloană INT din PostgreSQL.
 TOO_LARGE_ID = 99_999_999_999
 
@@ -254,6 +260,7 @@ def test_create_facility_strips_spaces_around_text(client: TestClient) -> None:
         "sport": " Tenis ",
         "locatie": " Corp A ",
         "program": " Luni-Vineri ",
+        "descriere": "  Teren acoperit  ",
     }
 
     response = client.post("/facilitati", json=data)
@@ -264,16 +271,74 @@ def test_create_facility_strips_spaces_around_text(client: TestClient) -> None:
     assert saved["sport"] == "Tenis"
     assert saved["locatie"] == "Corp A"
     assert saved["program"] == "Luni-Vineri"
+    assert saved["descriere"] == "Teren acoperit"
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])
-def test_create_facility_with_empty_schedule_saves_null(
-    client: TestClient, value: str | None
+@pytest.mark.parametrize("field", ["program", "descriere"])
+def test_create_facility_with_empty_optional_text_saves_null(
+    client: TestClient, field: str, value: str | None
 ) -> None:
-    response = client.post("/facilitati", json={**FACILITY, "program": value})
+    response = client.post("/facilitati", json={**FACILITY, field: value})
 
     assert response.status_code == 201
-    assert response.json()["program"] is None
+    saved = client.get(f"/facilitati/{response.json()['id']}").json()
+    assert saved[field] is None
+
+
+def test_create_facility_without_description_saves_null(client: TestClient) -> None:
+    response = client.post("/facilitati", json=FACILITY)
+
+    assert response.status_code == 201
+    assert response.json()["descriere"] is None
+
+
+def test_create_facility_with_description_shows_it_in_catalog(
+    client: TestClient,
+) -> None:
+    description = "Teren acoperit, cu iluminat pentru seară.\nRachete la recepție."
+
+    response = client.post("/facilitati", json={**FACILITY, "descriere": description})
+
+    assert response.status_code == 201
+    assert response.json()["descriere"] == description
+    catalog = client.get("/facilitati").json()
+    assert [item["descriere"] for item in catalog] == [description]
+
+
+def test_update_facility_changes_description(client: TestClient) -> None:
+    facility = create_facility(client)
+
+    response = client.put(
+        f"/facilitati/{facility['id']}",
+        json={**FACILITY, "descriere": "Descriere nouă"},
+    )
+
+    assert response.status_code == 200
+    saved = client.get(f"/facilitati/{facility['id']}").json()
+    assert saved["descriere"] == "Descriere nouă"
+
+
+def test_update_facility_without_description_removes_it(client: TestClient) -> None:
+    # PUT înlocuiește toate datele sălii, ca la program: fără câmp, fără descriere.
+    created = client.post(
+        "/facilitati", json={**FACILITY, "descriere": "Descriere veche"}
+    ).json()
+
+    response = client.put(f"/facilitati/{created['id']}", json=FACILITY)
+
+    assert response.status_code == 200
+    assert client.get(f"/facilitati/{created['id']}").json()["descriere"] is None
+
+
+@pytest.mark.parametrize("value", [123, True, ["Descriere"], {"text": "x"}])
+def test_create_facility_with_wrong_description_type_returns_400(
+    client: TestClient, value: object
+) -> None:
+    response = client.post("/facilitati", json={**FACILITY, "descriere": value})
+
+    assert_invalid_data(client, response)
+    assert "descriere" in response.json()["mesaj"]
 
 
 @pytest.mark.parametrize("capacity", [0, -1, 1001])
@@ -324,7 +389,13 @@ def test_create_facility_with_unknown_status_returns_400(
 
 @pytest.mark.parametrize(
     "changes",
-    [{"nume": "   "}, {"capacitate": 0}, {"capacitate": "6"}, {"status": "x"}],
+    [
+        {"nume": "   "},
+        {"capacitate": 0},
+        {"capacitate": "6"},
+        {"status": "x"},
+        {"descriere": "a" * 1001},
+    ],
 )
 def test_update_facility_with_invalid_data_returns_400_and_keeps_it(
     client: TestClient, changes: dict

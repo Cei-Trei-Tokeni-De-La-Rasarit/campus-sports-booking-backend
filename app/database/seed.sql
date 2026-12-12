@@ -30,12 +30,17 @@ INSERT INTO "user" (name, email, password_hash, role, email_notifications) VALUE
 ('Mihai Ionescu', 'mihai.ionescu@student.usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'user', FALSE);
 
 -- 2. Facilități (4 active, una în mentenanță)
-INSERT INTO facility (name, sport, location, capacity, schedule, status) VALUES
-('Sala de tenis Nr. 3', 'Tenis', 'Complexul sportiv, Corp A', 4, 'Luni-Duminică 08:00-20:00', 'active'),
-('Teren sintetic 1', 'Fotbal', 'Exterior, lângă Corp E', 14, 'Luni-Duminică 08:00-20:00', 'active'),
-('Sală fitness', 'Fitness', 'Complexul sportiv, Corp A', 15, 'Luni-Duminică 08:00-20:00', 'active'),
-('Teren baschet', 'Baschet', 'Sala de sport, Corp D', 10, 'Luni-Duminică 08:00-20:00', 'active'),
-('Bazin didactic', 'Înot', 'Complexul sportiv, Corp B', 20, 'Închis pentru renovare', 'under_maintenance');
+INSERT INTO facility (name, sport, location, capacity, schedule, description, status) VALUES
+('Sala de tenis Nr. 3', 'Tenis', 'Complexul sportiv, Corp A', 4, 'Luni-Duminică 08:00-20:00',
+ 'Teren de tenis acoperit, cu suprafață sintetică și iluminat pentru seară. Rachetele și mingile se pot împrumuta de la recepție, pe baza legitimației.', 'active'),
+('Teren sintetic 1', 'Fotbal', 'Exterior, lângă Corp E', 14, 'Luni-Duminică 08:00-20:00',
+ 'Teren de minifotbal în aer liber, cu gazon sintetic și nocturnă. Vestiarele sunt în Corpul E, la parter.', 'active'),
+('Sală fitness', 'Fitness', 'Complexul sportiv, Corp A', 15, 'Luni-Duminică 08:00-20:00',
+ 'Sală cu aparate de cardio (benzi, biciclete, eliptice) și o zonă de greutăți libere. Se intră doar cu încălțăminte de sală și prosop.', 'active'),
+('Teren baschet', 'Baschet', 'Sala de sport, Corp D', 10, 'Luni-Duminică 08:00-20:00',
+ 'Teren de baschet în sală, cu parchet și două panouri reglabile. Potrivit pentru antrenamente și meciuri 5 la 5.', 'active'),
+('Bazin didactic', 'Înot', 'Complexul sportiv, Corp B', 20, 'Închis pentru renovare',
+ 'Bazin de 25 de metri, cu 4 culoare. Accesul se face doar cu cască de înot și după duș.', 'under_maintenance');
 
 -- 3. Regulamente
 INSERT INTO regulation (facility_id, content) VALUES
