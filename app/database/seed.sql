@@ -22,11 +22,12 @@ TRUNCATE "user", facility, regulation, maintenance, time_slot, booking,
     password_reset_token, login_attempt, app_feedback
     RESTART IDENTITY CASCADE;
 
--- 1. Utilizatori
+-- 1. Utilizatori (toți cu notificările pe email oprite, ca demo-ul să nu
+--    trimită emailuri reale la aceste adrese, KAN-65)
 INSERT INTO "user" (name, email, password_hash, role, email_notifications) VALUES
 ('Administrator Demo', 'admin.demo@usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'administrator', FALSE),
-('Manager Demo', 'manager.demo@usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'manager', TRUE),
-('Ana Popescu', 'ana.popescu@student.usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'user', TRUE),
+('Manager Demo', 'manager.demo@usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'manager', FALSE),
+('Ana Popescu', 'ana.popescu@student.usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'user', FALSE),
 ('Mihai Ionescu', 'mihai.ionescu@student.usv.ro', '$2b$12$dD7SSd5/9Rs7VcmdlGOiq.h.gHDfgpl4LGcd8IsYxfbInF9B2bPPi', 'user', FALSE);
 
 -- 2. Facilități (4 active, una în mentenanță)

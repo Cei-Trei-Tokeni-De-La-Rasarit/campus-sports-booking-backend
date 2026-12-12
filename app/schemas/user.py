@@ -151,6 +151,15 @@ class RoleUpdate(RequestModel):
         return self
 
 
+class UserPreferencesUpdate(RequestModel):
+    """Datele primite la `PATCH /utilizatori/eu` (KAN-65)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    # strict=True: doar true sau false, nu "true", 1 sau null.
+    email_notifications: bool = Field(alias="notificari_email", strict=True)
+
+
 class PasswordResetRequest(RequestModel):
     """Datele primite la `POST /auth/resetare-parola`."""
 

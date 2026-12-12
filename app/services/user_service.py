@@ -31,6 +31,14 @@ class UnknownFacilitiesError(Exception):
         self.facility_ids = facility_ids
 
 
+def set_email_notifications(db: Session, user: User, enabled: bool) -> User:
+    """Pornește sau oprește notificările pe email ale utilizatorului (KAN-65)."""
+    user.email_notifications = enabled
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def get_assigned_facility_ids(db: Session, manager_id: int) -> list[int]:
     """ID-urile facilităților alocate unui manager, în ordine crescătoare."""
     return list(
