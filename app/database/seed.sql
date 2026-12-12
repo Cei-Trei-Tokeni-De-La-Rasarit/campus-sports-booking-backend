@@ -19,7 +19,7 @@
 
 TRUNCATE "user", facility, regulation, maintenance, time_slot, booking,
     waitlist_entry, notification, feedback, facility_manager, facility_schedule,
-    password_reset_token, login_attempt
+    password_reset_token, login_attempt, app_feedback
     RESTART IDENTITY CASCADE;
 
 -- 1. Utilizatori
@@ -98,3 +98,8 @@ VALUES (3, CURRENT_DATE + 3, CURRENT_DATE + 4, 'Revizia aparatelor');
 
 UPDATE time_slot SET status = 'blocked'
 WHERE facility_id = 3 AND slot_date = CURRENT_DATE + 3;
+
+-- 9. O părere despre aplicație (KAN-148), ca pagina administratorului să nu
+--    fie goală la demo. Data e în UTC, ca la părerile trimise prin API.
+INSERT INTO app_feedback (user_id, rating, comment, created_at)
+VALUES (4, 4, 'Rezervarea merge repede de pe telefon.', timezone('UTC', now()));
