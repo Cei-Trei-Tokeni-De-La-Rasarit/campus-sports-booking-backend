@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.app_feedback import AppFeedback
 from app.models.feedback import Feedback
 from app.schemas.base import RequestModel
 from app.schemas.booking import MAX_DB_ID
@@ -41,6 +42,23 @@ class ReplyData(RequestModel):
 
     reply: str = Field(
         alias="raspuns_manager", min_length=1, max_length=MAX_COMMENT_LENGTH
+    )
+
+
+class AppFeedbackData(RequestModel):
+    """Părerea despre aplicație primită la `POST /feedback/aplicatie` (KAN-148)."""
+
+    # Ca la recenziile sălilor: un comentariu doar din spații e respins.
+    model_config = ConfigDict(
+        validate_by_name=True, validate_by_alias=True, str_strip_whitespace=True
+    )
+
+    rating: int = Field(alias="nota", ge=1, le=5, strict=True)
+    comment: str | None = Field(
+        default=None,
+        alias="comentariu",
+        min_length=1,
+        max_length=MAX_COMMENT_LENGTH,
     )
 
 
@@ -98,3 +116,34 @@ class FacilityFeedbackRead(BaseModel):
 
     average_rating: float | None = Field(alias="nota_medie")
     reviews: list[FeedbackPublicRead] = Field(alias="recenzii")
+
+
+class AppFeedbackRead(BaseModel):
+    """O părere despre aplicație, fără autor (KAN-148)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    id: int = Field(alias="id")
+    rating: int = Field(alias="nota")
+    comment: str | None = Field(alias="comentariu")
+    created_at: datetime = Field(alias="data")
+
+    @classmethod
+    def from_model(cls, feedback: AppFeedback) -> "AppFeedbackRead":
+        """Construiește răspunsul API pornind de la un rând din baza de date."""
+        return cls(
+            id=feedback.id,
+            rating=feedback.rating,
+            comment=feedback.comment,
+            # În bază e salvată în UTC, fără fus orar; îl adăugăm la răspuns.
+            created_at=feedback.created_at.replace(tzinfo=timezone.utc),
+        )
+
+
+class AppFeedbackSummaryRead(BaseModel):
+    """Părerile despre aplicație și nota medie (null dacă nu există păreri)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    average_rating: float | None = Field(alias="nota_medie")
+    opinions: list[AppFeedbackRead] = Field(alias="pareri")
