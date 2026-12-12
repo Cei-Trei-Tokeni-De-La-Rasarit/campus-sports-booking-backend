@@ -148,3 +148,13 @@ CREATE TABLE login_attempt (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_login_attempt_email ON login_attempt (email, created_at);
+
+-- 14. app_feedback (părerea utilizatorilor despre aplicație, KAN-148)
+--     O singură părere per utilizator; a doua o înlocuiește.
+CREATE TABLE app_feedback (
+    id          INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id     INT       NOT NULL UNIQUE REFERENCES "user"(id) ON DELETE CASCADE,
+    rating      INT       NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment     TEXT,
+    created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
