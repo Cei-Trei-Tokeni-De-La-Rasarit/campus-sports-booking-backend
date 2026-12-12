@@ -1,0 +1,30 @@
+# Varianta publicată online pe Render (KAN-150). Pașii: README, „Varianta online”.
+services:
+  - type: web
+    name: campus-sports-booking
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /sanatate
+    envVars:
+      # Baza Neon făcută doar pentru demo (nu baza de dezvoltare a echipei).
+      - key: DATABASE_URL
+        sync: false
+      # Codul bcrypt al parolei de acces (scripts/hash_access_password.py).
+      - key: ACCESS_PASSWORD_HASH
+        sync: false
+      # Cheia pentru token-uri și cookie-ul de acces, generată de Render.
+      - key: SECRET_KEY
+        generateValue: true
+      # Adresa vizitatorului vine de la proxy-ul Render (X-Forwarded-For).
+      - key: TRUST_PROXY
+        value: "true"
+      # Emailurile nu pleacă: apar doar în logul serverului.
+      - key: EMAIL_MODE
+        value: consola
+      # Adresa site-ului (https://...onrender.com), pentru linkurile din emailuri.
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
