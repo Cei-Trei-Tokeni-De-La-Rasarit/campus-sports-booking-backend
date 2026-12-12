@@ -27,6 +27,8 @@ class Facility(Base):
     location: Mapped[str] = mapped_column(String(150))
     capacity: Mapped[int]
     schedule: Mapped[str | None] = mapped_column(String(200))
+    # Descrierea sălii din catalog (opțională, KAN-145).
+    description: Mapped[str | None] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(20), server_default="active")
     # Durata unui interval din calendar, în minute (60, 90 sau 120).
     slot_minutes: Mapped[int] = mapped_column(server_default="120")

@@ -16,6 +16,9 @@ FacilityStatus = Literal["activa", "mentenanta", "inactiva"]
 # Numărul maxim de persoane care pot folosi o facilitate în același timp.
 MAX_CAPACITY = 1000
 
+# Lungimea maximă a descrierii unei săli (KAN-145).
+MAX_DESCRIPTION_LENGTH = 1000
+
 # Valorile pentru status din API și echivalentul lor din baza de date.
 STATUS_TO_DB: dict[str, str] = {
     "activa": "active",
@@ -42,13 +45,17 @@ class FacilityData(RequestModel):
     # strict=True: se acceptă doar numere întregi, nu "4", 4.0 sau true.
     capacity: int = Field(alias="capacitate", ge=1, le=MAX_CAPACITY, strict=True)
     schedule: str | None = Field(default=None, alias="program", max_length=200)
+    # Opțională: o sală fără descriere are null.
+    description: str | None = Field(
+        default=None, alias="descriere", max_length=MAX_DESCRIPTION_LENGTH
+    )
     status: FacilityStatus = Field(default="activa", alias="status")
 
-    @field_validator("schedule")
+    @field_validator("schedule", "description")
     @classmethod
-    def empty_schedule_to_none(cls, schedule: str | None) -> str | None:
-        """Un program gol înseamnă că programul nu este completat."""
-        return schedule or None
+    def empty_text_to_none(cls, value: str | None) -> str | None:
+        """Un text gol înseamnă că acel câmp nu este completat."""
+        return value or None
 
     def to_db_values(self) -> dict[str, str | int | None]:
         """Întoarce valorile pentru coloanele tabelului facility."""
@@ -74,6 +81,7 @@ class FacilityRead(BaseModel):
     location: str = Field(alias="locatie")
     capacity: int = Field(alias="capacitate")
     schedule: str | None = Field(default=None, alias="program")
+    description: str | None = Field(default=None, alias="descriere")
     status: FacilityStatus = Field(alias="status")
 
     @classmethod
@@ -86,6 +94,7 @@ class FacilityRead(BaseModel):
             location=facility.location,
             capacity=facility.capacity,
             schedule=facility.schedule,
+            description=facility.description,
             status=STATUS_FROM_DB[facility.status],
         )
 

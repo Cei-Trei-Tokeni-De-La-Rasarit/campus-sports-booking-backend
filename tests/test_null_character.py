@@ -91,7 +91,7 @@ def test_reset_with_null_character_returns_400(client: TestClient, field: str) -
     assert_rejected(client.post("/auth/resetare-parola/confirmare", json=data), field)
 
 
-@pytest.mark.parametrize("field", ["nume", "sport", "locatie", "program"])
+@pytest.mark.parametrize("field", ["nume", "sport", "locatie", "program", "descriere"])
 def test_facility_with_null_character_is_not_saved(
     client: TestClient, admin_headers: dict[str, str], field: str
 ) -> None:

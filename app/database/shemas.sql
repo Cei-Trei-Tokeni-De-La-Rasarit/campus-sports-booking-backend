@@ -17,6 +17,8 @@ CREATE TABLE facility (
     location  VARCHAR(150) NOT NULL,
     capacity  INT          NOT NULL CHECK (capacity > 0),
     schedule  VARCHAR(200),
+    -- descrierea sălii din catalog (opțională, KAN-145)
+    description VARCHAR(1000),
     status    VARCHAR(20)  NOT NULL DEFAULT 'active'
               CHECK (status IN ('active', 'inactive', 'under_maintenance')),
     -- durata unui interval din calendar, în minute
