@@ -571,7 +571,8 @@ def test_form_from_the_same_site_is_accepted(
 
 def test_access_page_csp_allows_only_its_own_style(site: TestClient) -> None:
     page = site.get("/acces")
-    style = page.text.split("<style>\n", 1)[1].split("</style>", 1)[0]
+    # Exact textul dintre etichete, pe care browserul îl compară cu amprenta.
+    style = page.text.split("<style>", 1)[1].split("</style>", 1)[0]
     digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
 
     csp = page.headers["content-security-policy"]
