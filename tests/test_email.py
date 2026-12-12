@@ -59,6 +59,9 @@ class FakeSmtp:
 
     def send_message(self, message: EmailMessage) -> None:
         self.calls.append("send")
+        if FakeSmtp.fail_on == "send":
+            # Eroarea conține adresa destinatarului, ca la un server real.
+            raise smtplib.SMTPRecipientsRefused({message["To"]: (550, b"No such user")})
         self.messages.append(message)
 
 
@@ -183,7 +186,7 @@ def test_smtp_sender_encrypts_logs_in_and_sends(fake_smtp: type[FakeSmtp]) -> No
     assert server.messages[0]["To"] == "ana.popescu@student.usv.ro"
 
 
-@pytest.mark.parametrize("fail_on", ["connect", "login"])
+@pytest.mark.parametrize("fail_on", ["connect", "login", "send"])
 def test_smtp_error_raises_email_send_error_without_secrets_in_log(
     fake_smtp: type[FakeSmtp], caplog: pytest.LogCaptureFixture, fail_on: str
 ) -> None:
@@ -195,6 +198,22 @@ def test_smtp_error_raises_email_send_error_without_secrets_in_log(
     assert "nu a putut fi trimis" in caplog.text
     assert SMTP_ENV["SMTP_PASSWORD"] not in caplog.text
     assert BODY not in caplog.text
+    # Adresa apare doar mascată (KAN-144).
+    assert "ana.popescu" not in caplog.text
+    assert "a***@student.usv.ro" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("address", "masked"),
+    [
+        ("ana.popescu@student.usv.ro", "a***@student.usv.ro"),
+        ("x@usv.ro", "x***@usv.ro"),
+        ("fara-arond", "***"),
+        ("@usv.ro", "***"),
+    ],
+)
+def test_mask_address(address: str, masked: str) -> None:
+    assert email_service.mask_address(address) == masked
 
 
 # Funcția folosită de aplicație.

@@ -66,6 +66,12 @@ class ConsoleSender:
         )
 
 
+def mask_address(address: str) -> str:
+    """Ascunde adresa pentru log: „ana@usv.ro” devine „a***@usv.ro”."""
+    local, _, domain = address.rpartition("@")
+    return f"{local[0]}***@{domain}" if local else "***"
+
+
 class SmtpSender:
     """Trimite emailul printr-un server SMTP, cu conexiune criptată (STARTTLS)."""
 
@@ -83,11 +89,12 @@ class SmtpSender:
                 server.login(settings.user, settings.password)
                 server.send_message(message)
         except (smtplib.SMTPException, OSError) as error:
-            # În log apare doar tipul erorii: fără parolă și fără conținutul
-            # emailului (de exemplu, linkul pentru resetarea parolei).
+            # În log apar doar tipul erorii și adresa mascată (e o dată
+            # personală): fără parolă și fără conținutul emailului (de
+            # exemplu, linkul pentru resetarea parolei).
             logger.error(
                 "Emailul către %s nu a putut fi trimis: %s",
-                message["To"],
+                mask_address(message["To"]),
                 type(error).__name__,
             )
             raise EmailSendError("Emailul nu a putut fi trimis.") from error
