@@ -46,7 +46,7 @@ INSERT INTO facility (name, sport, location, capacity, schedule, description, st
 -- 3. Regulamente
 INSERT INTO regulation (facility_id, content) VALUES
 (1, '1. Accesul este permis doar cu încălțăminte curată de sală.
-2. Fiecare jucător își aduce propriul echipament (mingi, rachete).
+2. Fiecare jucător își aduce rachetele și mingile sau le împrumută de la recepție, pe baza legitimației.
 3. Întârzierile se scad din timpul de joc.
 4. Lasă terenul curat după folosire.'),
 (2, '1. Se joacă doar cu ghete pentru gazon sintetic sau teniși.
