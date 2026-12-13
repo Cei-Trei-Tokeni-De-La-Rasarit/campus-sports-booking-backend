@@ -12,7 +12,12 @@ from app.models.facility import Facility
 from app.models.user import User
 from app.schemas.facility import FacilityData, FacilityFilters, FacilityRead
 from app.schemas.feedback import FacilityFeedbackRead, FeedbackPublicRead
-from app.schemas.maintenance import MaintenanceData, MaintenanceRead
+from app.schemas.maintenance import (
+    ActiveMaintenanceRead,
+    MaintenanceCancelled,
+    MaintenanceData,
+    MaintenanceRead,
+)
 from app.schemas.regulation import RegulationData, RegulationRead
 from app.schemas.schedule import (
     ScheduleData,
@@ -224,6 +229,46 @@ def schedule_facility_maintenance(
             detail="Date invalide. Mentenanța trebuie să înceapă în viitor.",
         ) from error
     return MaintenanceRead.from_model(maintenance, cancelled)
+
+
+@router.get("/{facility_id}/mentenanta", response_model=list[ActiveMaintenanceRead])
+def list_facility_maintenance(
+    facility: Facility = Depends(require_facility_editor),
+    db: Session = Depends(get_db),
+) -> list[ActiveMaintenanceRead]:
+    """Mentenanțele care nu s-au încheiat (administratorul sau managerul sălii)."""
+    return [
+        ActiveMaintenanceRead.from_model(maintenance)
+        for maintenance in maintenance_service.list_active_maintenance(db, facility.id)
+    ]
+
+
+@router.delete(
+    "/{facility_id}/mentenanta/{maintenance_id}",
+    response_model=MaintenanceCancelled,
+)
+def cancel_facility_maintenance(
+    maintenance_id: int,
+    facility: Facility = Depends(require_facility_editor),
+    db: Session = Depends(get_db),
+) -> MaintenanceCancelled:
+    """Șterge o mentenanță: intervalele ei redevin libere (KAN-154).
+
+    Rezervările anulate de mentenanță nu se refac.
+    """
+    try:
+        freed = maintenance_service.cancel_maintenance(db, facility, maintenance_id)
+    except maintenance_service.MaintenanceNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Mentenanța nu există pentru această facilitate.",
+        ) from error
+    except maintenance_service.MaintenanceEndedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mentenanța s-a încheiat deja și nu mai poate fi anulată.",
+        ) from error
+    return MaintenanceCancelled(freed_slots=freed)
 
 
 def read_schedule(db: Session, facility: Facility) -> ScheduleRead:

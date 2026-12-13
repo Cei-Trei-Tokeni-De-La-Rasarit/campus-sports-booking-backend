@@ -628,3 +628,316 @@ def test_calendar_generated_during_maintenance_is_blocked(
 
     assert scalar("SELECT COUNT(*) FROM time_slot") == 2
     assert_everything_blocked()
+
+
+# Lista mentenanțelor și anularea uneia (KAN-154).
+
+
+def list_active(client: TestClient, facility: object, headers: dict):
+    """Cere lista mentenanțelor care nu s-au încheiat."""
+    return client.get(f"/facilitati/{facility}/mentenanta", headers=headers)
+
+
+def cancel(client: TestClient, facility: object, maintenance: object, headers: dict):
+    """Anulează (șterge) mentenanța dată."""
+    return client.delete(
+        f"/facilitati/{facility}/mentenanta/{maintenance}", headers=headers
+    )
+
+
+def add_past_maintenance(facility: int, start: str, end: str) -> int:
+    """O mentenanță scrisă direct în bază (prin API nu se poate în trecut)."""
+    with engine.begin() as connection:
+        return connection.scalar(
+            text(
+                "INSERT INTO maintenance (facility_id, starts_at, ends_at, reason) "
+                "VALUES (:facility, :start, :end, 'Veche') RETURNING id"
+            ),
+            {"facility": facility, "start": start, "end": end},
+        )
+
+
+def test_list_shows_only_maintenance_that_has_not_ended(
+    client: TestClient, admin_headers: dict, facility_id: int
+) -> None:
+    later = post(
+        client,
+        facility_id,
+        admin_headers,
+        data_start="2026-12-05T08:00",
+        data_sfarsit="2026-12-05T10:00",
+    ).json()
+    sooner = post(client, facility_id, admin_headers).json()
+    add_past_maintenance(facility_id, "2026-11-29T08:00", "2026-11-29T10:00")
+    # Începută, dar neîncheiată: încă se vede.
+    running = add_past_maintenance(facility_id, "2026-11-30T10:00", "2026-11-30T14:00")
+
+    response = list_active(client, facility_id, admin_headers)
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [
+        running,
+        sooner["id"],
+        later["id"],
+    ]
+    assert response.json()[1] == {
+        "id": sooner["id"],
+        "facilitate_id": facility_id,
+        **DATA,
+    }
+
+
+def test_list_does_not_show_other_facilities(
+    client: TestClient, admin_headers: dict, facility_id: int
+) -> None:
+    other = client.post("/facilitati", json=FACILITY, headers=admin_headers).json()
+    post(client, other["id"], admin_headers)
+
+    assert list_active(client, facility_id, admin_headers).json() == []
+
+
+def test_cancel_frees_the_slots_and_deletes_the_maintenance(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    slots = [
+        add_time_slot(facility_id, DAY, "10:00", "11:00"),
+        add_time_slot(facility_id, DAY, "11:00", "12:00"),
+    ]
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+
+    response = cancel(client, facility_id, maintenance, admin_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {"intervale_deblocate": 2}
+    assert [slot_status(slot) for slot in slots] == ["free", "free"]
+    assert scalar("SELECT COUNT(*) FROM maintenance") == 0
+    assert list_active(client, facility_id, admin_headers).json() == []
+
+
+def test_cancelled_bookings_are_not_restored(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    user: tuple[int, dict],
+    add_time_slot: Callable[..., int],
+) -> None:
+    slot = add_time_slot(facility_id, DAY, "10:00", "12:00")
+    booking = book(client, user[1], slot)
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+
+    cancel(client, facility_id, maintenance, admin_headers)
+
+    assert booking_status(booking) == "cancelled"
+    assert slot_status(slot) == "free"
+    # Slotul se poate rezerva din nou.
+    book(client, user[1], slot)
+
+
+def test_slot_covered_by_another_maintenance_stays_blocked(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    shared = add_time_slot(facility_id, DAY, "11:00", "13:00")
+    only_first = add_time_slot(facility_id, DAY, "10:00", "11:00")
+    first = post(client, facility_id, admin_headers).json()["id"]
+    post(
+        client,
+        facility_id,
+        admin_headers,
+        data_start=f"{DAY}T12:00",
+        data_sfarsit=f"{DAY}T14:00",
+    )
+
+    response = cancel(client, facility_id, first, admin_headers)
+
+    assert response.json() == {"intervale_deblocate": 1}
+    assert slot_status(only_first) == "free"
+    assert slot_status(shared) == "blocked"
+
+
+def test_slot_outside_the_schedule_stays_blocked(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    # Programul: miercuri 08:00-14:00, intervale de 2 ore.
+    set_schedule(client, facility_id, admin_headers)
+    inside = add_time_slot(facility_id, DAY, "10:00", "12:00")
+    outside = add_time_slot(facility_id, "2026-12-03", "10:00", "12:00")
+    maintenance = post(
+        client, facility_id, admin_headers, data_sfarsit="2026-12-03T12:00"
+    ).json()["id"]
+
+    cancel(client, facility_id, maintenance, admin_headers)
+
+    assert slot_status(inside) == "free"
+    assert slot_status(outside) == "blocked"
+
+
+def test_slots_that_have_started_stay_blocked(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    started = add_time_slot(facility_id, "2026-11-30", "11:00", "13:00", "blocked")
+    future = add_time_slot(facility_id, "2026-11-30", "13:00", "14:00", "blocked")
+    running = add_past_maintenance(facility_id, "2026-11-30T10:00", "2026-11-30T14:00")
+
+    response = cancel(client, facility_id, running, admin_headers)
+
+    assert response.json() == {"intervale_deblocate": 1}
+    assert slot_status(started) == "blocked"
+    assert slot_status(future) == "free"
+
+
+def test_freed_slot_is_offered_to_the_waitlist(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    user: tuple[int, dict],
+    log_in: Callable[..., tuple[int, dict[str, str]]],
+    add_time_slot: Callable[..., int],
+) -> None:
+    slot = add_time_slot(facility_id, DAY, "10:00", "12:00")
+    book(client, user[1], slot)
+    waiting_id, waiting_headers = log_in("asteapta.mentenanta@student.usv.ro")
+    joined = client.post(
+        "/lista-asteptare", json={"slot_id": slot}, headers=waiting_headers
+    )
+    assert joined.status_code == 201, joined.json()
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+
+    cancel(client, facility_id, maintenance, admin_headers)
+
+    # Intervalul e ținut pentru primul de pe listă, care primește o notificare.
+    assert slot_status(slot) == "booked"
+    offered = "SELECT offered_at IS NOT NULL FROM waitlist_entry WHERE user_id = :id"
+    assert scalar(offered, id=waiting_id) is True
+    released = (
+        "SELECT COUNT(*) FROM notification "
+        "WHERE user_id = :id AND type = 'slot_released'"
+    )
+    assert scalar(released, id=waiting_id) == 1
+
+
+def test_cancel_unknown_maintenance_returns_404(
+    client: TestClient, admin_headers: dict, facility_id: int
+) -> None:
+    response = cancel(client, facility_id, 999, admin_headers)
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "mesaj": "Mentenanța nu există pentru această facilitate."
+    }
+
+
+def test_cancel_maintenance_of_another_facility_returns_404(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    add_time_slot: Callable[..., int],
+) -> None:
+    other = client.post("/facilitati", json=FACILITY, headers=admin_headers).json()
+    slot = add_time_slot(other["id"], DAY, "10:00", "12:00")
+    maintenance = post(client, other["id"], admin_headers).json()["id"]
+
+    response = cancel(client, facility_id, maintenance, admin_headers)
+
+    assert response.status_code == 404
+    assert slot_status(slot) == "blocked"
+    assert scalar("SELECT COUNT(*) FROM maintenance") == 1
+
+
+def test_cancel_on_unknown_facility_returns_404(
+    client: TestClient, admin_headers: dict
+) -> None:
+    assert cancel(client, 999, 1, admin_headers).status_code == 404
+    assert list_active(client, 999, admin_headers).status_code == 404
+
+
+def test_cancel_ended_maintenance_returns_409(
+    client: TestClient, admin_headers: dict, facility_id: int
+) -> None:
+    ended = add_past_maintenance(facility_id, "2026-11-29T08:00", "2026-11-30T12:00")
+
+    response = cancel(client, facility_id, ended, admin_headers)
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "mesaj": "Mentenanța s-a încheiat deja și nu mai poate fi anulată."
+    }
+    assert scalar("SELECT COUNT(*) FROM maintenance") == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [("abc", 400), ("1.5", 400), ("-1", 404), ("0", 404)]
+)
+def test_cancel_with_invalid_id(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    value: str,
+    expected: int,
+) -> None:
+    response = cancel(client, facility_id, value, admin_headers)
+
+    assert response.status_code == expected
+    assert "mesaj" in response.json()
+
+
+# Cine are voie.
+
+
+def test_assigned_manager_can_list_and_cancel(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    user: tuple[int, dict],
+) -> None:
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+    make_manager(user[0], facility_id)
+
+    assert list_active(client, facility_id, user[1]).status_code == 200
+    assert cancel(client, facility_id, maintenance, user[1]).status_code == 200
+
+
+def test_unassigned_manager_gets_403(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    user: tuple[int, dict],
+) -> None:
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+    make_manager(user[0])
+
+    assert list_active(client, facility_id, user[1]).status_code == 403
+    assert cancel(client, facility_id, maintenance, user[1]).status_code == 403
+    assert scalar("SELECT COUNT(*) FROM maintenance") == 1
+
+
+def test_client_gets_403(
+    client: TestClient,
+    admin_headers: dict,
+    facility_id: int,
+    user: tuple[int, dict],
+) -> None:
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+
+    assert list_active(client, facility_id, user[1]).status_code == 403
+    assert cancel(client, facility_id, maintenance, user[1]).status_code == 403
+
+
+def test_without_token_gets_401(
+    client: TestClient, admin_headers: dict, facility_id: int
+) -> None:
+    maintenance = post(client, facility_id, admin_headers).json()["id"]
+
+    assert list_active(client, facility_id, {}).status_code == 401
+    assert cancel(client, facility_id, maintenance, {}).status_code == 401
